@@ -1,0 +1,31 @@
+# Private learning notes, plans and lessons (never committed)
+internal-docs/
+
+# Go
+/bin/
+*.exe
+*.test
+*.out
+coverage.*
+
+# Node / dashboard
+node_modules/
+dist/
+.vite/
+
+# Secrets and local config
+.env
+.env.*
+!.env.example
+
+# Recorded chat data (can be large; keep locally)
+data/
+
+# AWS SAM
+.aws-sam/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
