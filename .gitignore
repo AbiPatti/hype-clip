@@ -1,5 +1,14 @@
-# Private learning notes, plans and lessons (never committed)
+# Private: AI assistant files, learning notes, plans, lessons (never committed)
 internal-docs/
+CLAUDE.md
+CLAUDE.local.md
+.claude/
+AGENTS.md
+GEMINI.md
+.cursor/
+.cursorrules
+.github/copilot-instructions.md
+.mcp.json
 
 # Go
 /bin/
