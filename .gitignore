@@ -1,5 +1,6 @@
 # Private: AI assistant files, learning notes, plans, lessons (never committed)
 internal-docs/
+sandbox/
 CLAUDE.md
 CLAUDE.local.md
 .claude/
@@ -26,6 +27,7 @@ dist/
 .env
 .env.*
 !.env.example
+.hypeclip/
 
 # Recorded chat data (can be large; keep locally)
 data/
