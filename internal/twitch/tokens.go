@@ -79,18 +79,14 @@ func (s *TokenSource) KeepValid(ctx context.Context, log *slog.Logger) error {
 	tick := time.NewTicker(time.Hour)
 	defer tick.Stop()
 	for {
-		tok, err := s.Token(ctx)
-		if err != nil {
+		err := s.validate(ctx)
+		var apiErr *APIError
+		// Twitch answers 400 or 401 when the refresh token itself is dead. Anything else is transient.
+		if errors.As(err, &apiErr) && (apiErr.Status == 400 || apiErr.Status == 401) {
 			return err
 		}
-		_, err = s.oauth.Validate(ctx, tok.AccessToken)
-		switch {
-		case errors.Is(err, ErrInvalidToken):
-			if err := s.Refresh(ctx); err != nil {
-				return err
-			}
-		case err != nil && ctx.Err() == nil:
-			log.Warn("token validation failed", "err", err)
+		if err != nil && ctx.Err() == nil {
+			log.Warn("token validation failed, will retry", "err", err)
 		}
 
 		select {
@@ -99,6 +95,18 @@ func (s *TokenSource) KeepValid(ctx context.Context, log *slog.Logger) error {
 		case <-tick.C:
 		}
 	}
+}
+
+func (s *TokenSource) validate(ctx context.Context) error {
+	tok, err := s.Token(ctx)
+	if err != nil {
+		return err
+	}
+	_, err = s.oauth.Validate(ctx, tok.AccessToken)
+	if errors.Is(err, ErrInvalidToken) {
+		return s.Refresh(ctx)
+	}
+	return err
 }
 
 func LoadToken(path string) (*Token, error) {

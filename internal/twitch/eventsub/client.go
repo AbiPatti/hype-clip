@@ -23,8 +23,10 @@ const (
 	welcomeTimeout = 10 * time.Second
 	// Extra slack on top of the keepalive window before we give up on a silent connection.
 	keepaliveGrace = 5 * time.Second
-	maxBackoff     = 30 * time.Second
-	dedupSize      = 4096
+	// How long the old socket stays open after a handoff, to collect events already on their way.
+	handoffDrain = 2 * time.Second
+	maxBackoff   = 30 * time.Second
+	dedupSize    = 4096
 )
 
 type Client struct {
@@ -36,6 +38,21 @@ type Client struct {
 	// OnChat runs on the read loop: a slow handler backs up the socket, so hand work off.
 	OnChat func(chat.Message)
 	Logger *slog.Logger
+
+	grace time.Duration // overrides keepaliveGrace in tests
+}
+
+// event is one read from a socket. During a handoff two sockets feed the same loop.
+type event struct {
+	conn *websocket.Conn
+	env  *envelope
+	err  error
+}
+
+type dialResult struct {
+	conn *websocket.Conn
+	sess *session
+	err  error
 }
 
 // Run connects and keeps receiving until ctx is cancelled or Subscribe returns a Permanent error.
@@ -68,50 +85,103 @@ func (c *Client) Run(ctx context.Context) error {
 
 func (c *Client) runSession(ctx context.Context) error {
 	log := c.logger()
-	conn, sess, err := c.dial(ctx, c.url())
+	// Cancelling on return also closes every socket this session opened.
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	current, sess, err := c.dial(ctx, c.url())
 	if err != nil {
 		return err
 	}
-	defer func() { conn.CloseNow() }() // conn is swapped on reconnect; close whichever is current
-
 	if err := c.Subscribe(ctx, sess.ID); err != nil {
+		current.CloseNow()
 		return fmt.Errorf("subscribe: %w", err)
 	}
 	log.Info("eventsub connected", "session", sess.ID, "keepalive", sess.keepalive())
 
+	events := make(chan event)
+	go c.pump(ctx, current, sess, events)
+
 	// EventSub delivers at least once, so the same notification can arrive twice,
 	// especially around reconnects. The dedup window outlives the reconnect handoff.
 	seen := newDedup(dedupSize)
-	keepalive := sess.keepalive()
+	var handoff chan dialResult // non-nil while connecting to a replacement server
 
 	for {
-		env, err := readEnvelope(ctx, conn, keepalive+keepaliveGrace)
-		if err != nil {
-			return err
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+
+		case r := <-handoff:
+			if r.err != nil {
+				return fmt.Errorf("reconnect: %w", r.err)
+			}
+			old := current
+			current, handoff = r.conn, nil
+			go c.pump(ctx, current, r.sess, events)
+			time.AfterFunc(handoffDrain, func() { old.Close(websocket.StatusNormalClosure, "reconnected") })
+			log.Info("eventsub reconnected", "session", r.sess.ID)
+
+		case ev := <-events:
+			if ev.err != nil {
+				// Losing the old socket is expected during a handoff; the new one takes over.
+				if ev.conn != current || handoff != nil {
+					continue
+				}
+				return ev.err
+			}
+			switch ev.env.Metadata.MessageType {
+			case "notification":
+				if seen.add(ev.env.Metadata.MessageID) {
+					c.handleNotification(ev.env)
+				}
+			case "session_reconnect":
+				if ev.conn != current || handoff != nil {
+					continue
+				}
+				if ev.env.Payload.Session == nil {
+					return errors.New("session_reconnect without session")
+				}
+				// Dial in the background: Twitch keeps sending on the old socket until the
+				// new one is welcomed, so it has to be read the whole time.
+				handoff = make(chan dialResult)
+				go c.dialHandoff(ctx, ev.env.Payload.Session.ReconnectURL, handoff)
+			case "revocation":
+				if s := ev.env.Payload.Subscription; s != nil {
+					log.Warn("eventsub subscription revoked", "type", s.Type, "status", s.Status)
+				}
+			}
 		}
-		switch env.Metadata.MessageType {
-		case "session_keepalive":
-		case "notification":
-			if seen.add(env.Metadata.MessageID) {
-				c.handleNotification(env)
-			}
-		case "session_reconnect":
-			// Twitch is moving us to another edge server. Connect to reconnect_url first and only
-			// then drop the old socket, so subscriptions carry over and no events are lost.
-			if env.Payload.Session == nil {
-				return errors.New("session_reconnect without session")
-			}
-			next, nextSess, err := c.dial(ctx, env.Payload.Session.ReconnectURL)
-			if err != nil {
-				return fmt.Errorf("reconnect: %w", err)
-			}
-			go conn.Close(websocket.StatusNormalClosure, "reconnected")
-			conn, keepalive = next, nextSess.keepalive()
-			log.Info("eventsub reconnected", "session", nextSess.ID)
-		case "revocation":
-			if s := env.Payload.Subscription; s != nil {
-				log.Warn("eventsub subscription revoked", "type", s.Type, "status", s.Status)
-			}
+	}
+}
+
+// pump forwards everything read from conn until it fails or the session ends.
+func (c *Client) pump(ctx context.Context, conn *websocket.Conn, sess *session, out chan<- event) {
+	defer conn.CloseNow()
+	grace := c.grace
+	if grace == 0 {
+		grace = keepaliveGrace
+	}
+	for {
+		env, err := readEnvelope(ctx, conn, sess.keepalive()+grace)
+		select {
+		case out <- event{conn: conn, env: env, err: err}:
+		case <-ctx.Done():
+			return
+		}
+		if err != nil {
+			return
+		}
+	}
+}
+
+func (c *Client) dialHandoff(ctx context.Context, url string, out chan<- dialResult) {
+	conn, sess, err := c.dial(ctx, url)
+	select {
+	case out <- dialResult{conn: conn, sess: sess, err: err}:
+	case <-ctx.Done():
+		if conn != nil {
+			conn.CloseNow()
 		}
 	}
 }

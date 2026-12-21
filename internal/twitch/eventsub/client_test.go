@@ -132,3 +132,79 @@ func TestDedupEvictsOldest(t *testing.T) {
 		t.Fatal("a should have been evicted and count as new again")
 	}
 }
+
+// The old server only gets a message through if the client keeps reading it while the new
+// server is still holding back its welcome.
+func TestHandoffKeepsReadingOldSocket(t *testing.T) {
+	dialed, delivered := make(chan struct{}), make(chan struct{})
+	second := fakeTwitch(t, func() []string {
+		close(dialed)
+		select {
+		case <-delivered:
+		case <-time.After(3 * time.Second):
+		}
+		return []string{welcome("s2"), chatNotification("n2", "after")}
+	})
+	first := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer conn.CloseNow()
+		send := func(s string) { _ = conn.Write(r.Context(), websocket.MessageText, []byte(s)) }
+		send(welcome("s1"))
+		send(reconnect(wsURL(second)))
+		select {
+		case <-dialed:
+		case <-r.Context().Done():
+			return
+		}
+		send(chatNotification("n1", "during"))
+		_, _, _ = conn.Read(r.Context())
+	}))
+	t.Cleanup(first.Close)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	var got []string
+	c := &Client{
+		URL:       wsURL(first),
+		Subscribe: func(context.Context, string) error { return nil },
+		OnChat: func(m chat.Message) {
+			got = append(got, m.Text)
+			switch m.Text {
+			case "during":
+				close(delivered)
+			case "after":
+				cancel()
+			}
+		},
+	}
+	_ = c.Run(ctx)
+	if strings.Join(got, ",") != "during,after" {
+		t.Fatalf("got %v, want [during after]", got)
+	}
+}
+
+func TestSilentConnectionIsReplaced(t *testing.T) {
+	srv := fakeTwitch(t, func() []string {
+		return []string{strings.Replace(welcome("s"), `"keepalive_timeout_seconds":10`, `"keepalive_timeout_seconds":1`, 1)}
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	sessions := 0
+	c := &Client{
+		URL:   wsURL(srv),
+		grace: 10 * time.Millisecond,
+		Subscribe: func(context.Context, string) error {
+			if sessions++; sessions == 2 {
+				cancel()
+			}
+			return nil
+		},
+	}
+	_ = c.Run(ctx)
+	if sessions != 2 {
+		t.Fatalf("got %d sessions, want 2", sessions)
+	}
+}

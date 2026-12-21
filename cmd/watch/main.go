@@ -19,8 +19,7 @@ import (
 
 	"github.com/AbiPatti/hype-clip/internal/chat"
 	"github.com/AbiPatti/hype-clip/internal/config"
-	"github.com/AbiPatti/hype-clip/internal/twitch"
-	"github.com/AbiPatti/hype-clip/internal/twitch/eventsub"
+	"github.com/AbiPatti/hype-clip/internal/live"
 )
 
 func main() {
@@ -30,7 +29,7 @@ func main() {
 	flag.Parse()
 
 	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
-	if err := run(log, splitLogins(*channels), *quiet, *every); err != nil && !errors.Is(err, context.Canceled) {
+	if err := run(log, live.ParseLogins(*channels), *quiet, *every); err != nil && !errors.Is(err, context.Canceled) {
 		log.Error("watch failed", "err", err)
 		os.Exit(1)
 	}
@@ -44,59 +43,25 @@ func run(log *slog.Logger, logins []string, quiet bool, every time.Duration) err
 	if err != nil {
 		return err
 	}
-	oauth := &twitch.OAuth{ClientID: cfg.TwitchClientID, ClientSecret: cfg.TwitchClientSecret, RedirectURI: cfg.TwitchRedirectURI}
-	tokens, err := twitch.NewTokenSource(oauth, cfg.TokenPath)
-	if err != nil {
-		return err
-	}
-	helix := &twitch.Helix{ClientID: cfg.TwitchClientID, Tokens: tokens}
-
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 
-	users, err := helix.UsersByLogin(ctx, logins)
+	src, err := live.Open(ctx, cfg, logins, log)
 	if err != nil {
-		return fmt.Errorf("look up channels: %w", err)
+		return err
 	}
-	if missing := missingLogins(logins, users); len(missing) > 0 {
-		return fmt.Errorf("unknown channel(s): %s", strings.Join(missing, ", "))
-	}
-	userID, login := tokens.User()
-	log.Info("watching", "channels", logins, "as", login)
-
-	go func() {
-		if err := tokens.KeepValid(ctx, log); err != nil {
-			log.Error("token no longer valid; run cmd/auth again", "err", err)
-			stop()
-		}
-	}()
 
 	// The read loop hands messages to this channel so printing never stalls the socket.
 	msgs := make(chan chat.Message, 1024)
-	client := &eventsub.Client{
-		Logger: log,
-		Subscribe: func(ctx context.Context, sessionID string) error {
-			for _, u := range users {
-				if _, err := helix.SubscribeChatMessages(ctx, sessionID, u.ID, userID); err != nil {
-					var apiErr *twitch.APIError
-					if errors.As(err, &apiErr) && apiErr.Status >= 400 && apiErr.Status < 500 && apiErr.Status != 429 {
-						return eventsub.Permanent(fmt.Errorf("%s: %w", u.Login, err))
-					}
-					return fmt.Errorf("%s: %w", u.Login, err)
-				}
-			}
-			return nil
-		},
-		OnChat: func(m chat.Message) {
+	errc := make(chan error, 1)
+	go func() {
+		errc <- src.Run(ctx, func(m chat.Message) {
 			select {
 			case msgs <- m:
 			default: // terminal can't keep up; dropping display lines is fine
 			}
-		},
-	}
-
-	errc := make(chan error, 1)
-	go func() { errc <- client.Run(ctx) }()
+		})
+	}()
 
 	counts := map[string]int{}
 	tick := time.NewTicker(every)
@@ -169,28 +134,4 @@ func ansiColor(hex string) string {
 		return "\x1b[1m"
 	}
 	return fmt.Sprintf("\x1b[1;38;2;%d;%d;%dm", v>>16, (v>>8)&0xff, v&0xff)
-}
-
-func splitLogins(s string) []string {
-	var out []string
-	for _, l := range strings.Split(s, ",") {
-		if l = strings.ToLower(strings.TrimSpace(l)); l != "" {
-			out = append(out, l)
-		}
-	}
-	return out
-}
-
-func missingLogins(want []string, got []twitch.User) []string {
-	found := make(map[string]bool, len(got))
-	for _, u := range got {
-		found[u.Login] = true
-	}
-	var missing []string
-	for _, l := range want {
-		if !found[l] {
-			missing = append(missing, l)
-		}
-	}
-	return missing
 }
