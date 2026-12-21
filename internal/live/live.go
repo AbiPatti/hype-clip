@@ -100,3 +100,6 @@ func ParseLogins(s string) []string {
 	}
 	return out
 }
+
+// Channels are the resolved channels being watched.
+func (s *Source) Channels() []twitch.User { return s.channels }
