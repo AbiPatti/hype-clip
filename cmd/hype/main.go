@@ -1,7 +1,7 @@
 // Command hype scores chat and reports spikes, live or from recordings.
 //
 //	go run ./cmd/hype -channels xqc,shroud
-//	go run ./cmd/hype -recorded
+//	go run ./cmd/hype -recorded [-channels xqc]
 package main
 
 import (
@@ -25,8 +25,8 @@ import (
 )
 
 func main() {
-	channels := flag.String("channels", "", "comma-separated channel logins to score live")
-	recorded := flag.Bool("recorded", false, "score everything in the data directory instead of live chat")
+	channels := flag.String("channels", "", "comma-separated channel logins (default with -recorded: all)")
+	recorded := flag.Bool("recorded", false, "score saved chat from the data directory instead of live chat")
 	threshold := flag.Float64("threshold", score.DefaultConfig().Threshold, "score that counts as hype")
 	flag.Parse()
 
@@ -39,7 +39,7 @@ func main() {
 	cfg, err := config.Load()
 	if err == nil {
 		if *recorded {
-			err = runRecorded(ctx, log, cfg.DataDir, sc)
+			err = runRecorded(ctx, log, cfg.DataDir, live.ParseLogins(*channels), sc)
 		} else {
 			err = runLive(ctx, log, cfg, live.ParseLogins(*channels), sc)
 		}
@@ -100,14 +100,24 @@ func runLive(ctx context.Context, log *slog.Logger, cfg config.Config, logins []
 	}
 }
 
-func runRecorded(ctx context.Context, log *slog.Logger, dir string, sc score.Config) error {
-	// Sorted by channel, then date.
-	files, err := filepath.Glob(filepath.Join(dir, "*", "*.jsonl"))
-	if err != nil {
-		return err
+func runRecorded(ctx context.Context, log *slog.Logger, dir string, logins []string, sc score.Config) error {
+	if len(logins) == 0 {
+		logins = []string{"*"}
 	}
-	if len(files) == 0 {
-		return fmt.Errorf("no recordings in %s; run cmd/record first", dir)
+	// Grouped by channel, then sorted by date.
+	var files []string
+	for _, login := range logins {
+		found, err := filepath.Glob(filepath.Join(dir, login, "*.jsonl"))
+		if err != nil {
+			return err
+		}
+		if len(found) == 0 {
+			if login == "*" {
+				return fmt.Errorf("no recordings in %s; run cmd/record first", dir)
+			}
+			return fmt.Errorf("no recordings of %s in %s", login, dir)
+		}
+		files = append(files, found...)
 	}
 
 	engine := score.NewEngine(sc, score.NewMemoryStore(sc.History()))
