@@ -1,0 +1,16 @@
+name: hype-clip
+
+services:
+  redis:
+    image: redis:8-alpine
+    # Everything stored here is only useful for a few minutes, so nothing is written to disk.
+    # At the memory cap, writes fail loudly instead of silently evicting counters.
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "256mb", "--maxmemory-policy", "noeviction"]
+    ports:
+      - "127.0.0.1:6379:6379" # this machine only: there is no password
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 2s
+      retries: 5
+    restart: unless-stopped
