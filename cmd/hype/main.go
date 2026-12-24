@@ -22,11 +22,13 @@ import (
 	"github.com/AbiPatti/hype-clip/internal/live"
 	"github.com/AbiPatti/hype-clip/internal/record"
 	"github.com/AbiPatti/hype-clip/internal/score"
+	"github.com/redis/go-redis/v9"
 )
 
 func main() {
 	channels := flag.String("channels", "", "comma-separated channel logins (default with -recorded: all)")
 	recorded := flag.Bool("recorded", false, "score saved chat from the data directory instead of live chat")
+	memory := flag.Bool("memory", false, "keep live counts in this process instead of Redis (lost on exit)")
 	threshold := flag.Float64("threshold", score.DefaultConfig().Threshold, "score that counts as hype")
 	flag.Parse()
 
@@ -41,7 +43,7 @@ func main() {
 		if *recorded {
 			err = runRecorded(ctx, log, cfg.DataDir, live.ParseLogins(*channels), sc)
 		} else {
-			err = runLive(ctx, log, cfg, live.ParseLogins(*channels), sc)
+			err = runLive(ctx, log, cfg, live.ParseLogins(*channels), sc, *memory)
 		}
 	}
 	if err != nil && !errors.Is(err, context.Canceled) {
@@ -50,10 +52,20 @@ func main() {
 	}
 }
 
-func runLive(ctx context.Context, log *slog.Logger, cfg config.Config, logins []string, sc score.Config) error {
+func runLive(ctx context.Context, log *slog.Logger, cfg config.Config, logins []string, sc score.Config, memory bool) error {
 	if len(logins) == 0 {
 		return errors.New("pass at least one channel, e.g. -channels xqc, or use -recorded")
 	}
+	var store score.Store = score.NewMemoryStore(sc.History())
+	if !memory {
+		rdb, err := openRedis(ctx, cfg.RedisAddr)
+		if err != nil {
+			return err
+		}
+		defer rdb.Close()
+		store = score.NewRedisStore(rdb, sc.History())
+	}
+
 	src, err := live.Open(ctx, cfg, logins, log)
 	if err != nil {
 		return err
@@ -67,27 +79,44 @@ func runLive(ctx context.Context, log *slog.Logger, cfg config.Config, logins []
 	errc := make(chan error, 1)
 	go func() { errc <- src.Run(ctx, func(m chat.Message) { msgs <- m }) }()
 
-	engine := score.NewEngine(sc, score.NewMemoryStore(sc.History()))
+	engine := score.NewEngine(sc, store)
+	resumed, err := engine.Restore(ctx, logins, time.Now())
+	if err != nil {
+		return err
+	}
 	recent := newRecent(sc.Window)
 	board := &scoreboard{threshold: sc.Threshold}
-	fmt.Printf("Scoring %s. Each channel needs about a minute of chat first.\n\n", strings.Join(logins, ", "))
+	fmt.Printf("Scoring %s. Each channel needs about a minute of chat first.\n", strings.Join(logins, ", "))
+	if len(resumed) > 0 {
+		fmt.Printf("Resumed from Redis, no warm-up needed: %s\n", strings.Join(resumed, ", "))
+	}
+	fmt.Println()
 
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
+	storeDown := false
 	for {
 		select {
 		case m := <-msgs:
 			sets[m.ChannelLogin].Tag(&m)
 			recent.add(m)
-			if err := engine.Observe(ctx, m); err != nil {
-				return err
-			}
+			engine.Observe(m)
 		case now := <-tick.C:
-			samples, err := engine.Tick(ctx, now)
-			if err != nil {
-				return err
+			tickCtx, cancel := context.WithTimeout(ctx, tickTimeout)
+			samples, err := engine.Tick(tickCtx, now)
+			cancel()
+			if ctx.Err() != nil {
+				return nil
 			}
 			board.clear()
+			if down := err != nil; down != storeDown {
+				storeDown = down
+				if down {
+					log.Warn("Redis unavailable, scoring paused, still counting chat", "err", err)
+				} else {
+					log.Warn("Redis is back, scoring resumed")
+				}
+			}
 			for _, s := range samples {
 				if s.Spike {
 					printSpike(s, recent.top(s.Channel, s.At))
@@ -98,6 +127,26 @@ func runLive(ctx context.Context, log *slog.Logger, cfg config.Config, logins []
 			return err
 		}
 	}
+}
+
+// tickTimeout keeps a stuck Redis from holding up the chat queue.
+const tickTimeout = 800 * time.Millisecond
+
+// quiet stops the Redis library printing over the scoreboard. Its errors are returned to us anyway.
+type quiet struct{}
+
+func (quiet) Printf(context.Context, string, ...any) {}
+
+func openRedis(ctx context.Context, addr string) (*redis.Client, error) {
+	redis.SetLogger(quiet{})
+	rdb := redis.NewClient(&redis.Options{Addr: addr, DialTimeout: tickTimeout, ContextTimeoutEnabled: true})
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	if err := rdb.Ping(ctx).Err(); err != nil {
+		rdb.Close()
+		return nil, fmt.Errorf("no Redis at %s (start it with: docker compose -f deploy/compose.yaml up -d, or pass -memory): %w", addr, err)
+	}
+	return rdb, nil
 }
 
 func runRecorded(ctx context.Context, log *slog.Logger, dir string, logins []string, sc score.Config) error {
@@ -170,7 +219,8 @@ func runRecorded(ctx context.Context, log *slog.Logger, dir string, logins []str
 			messages++
 			set.Tag(&m)
 			recent.add(m)
-			return engine.Observe(ctx, m)
+			engine.Observe(m)
+			return nil
 		})
 		if err != nil {
 			return err

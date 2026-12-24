@@ -17,7 +17,8 @@ type Config struct {
 	// TokenPath is where the OAuth token from `cmd/auth` is stored between runs.
 	TokenPath string
 	// DataDir holds recorded chat. It can point at another drive.
-	DataDir string
+	DataDir   string
+	RedisAddr string
 }
 
 func Load() (Config, error) {
@@ -32,6 +33,7 @@ func Load() (Config, error) {
 		TwitchRedirectURI:  getenv("TWITCH_REDIRECT_URI", "http://localhost:3000/callback"),
 		TokenPath:          getenv("HYPECLIP_TOKEN_PATH", ".hypeclip/token.json"),
 		DataDir:            getenv("HYPECLIP_DATA_DIR", "data"),
+		RedisAddr:          getenv("REDIS_ADDR", "127.0.0.1:6379"),
 	}
 
 	var missing []string

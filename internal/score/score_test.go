@@ -19,7 +19,11 @@ type sim struct {
 
 func newSim(t *testing.T) *sim {
 	cfg := DefaultConfig()
-	return &sim{t: t, e: NewEngine(cfg, NewMemoryStore(cfg.History())), now: 1_800_000_000}
+	return newSimOn(t, NewMemoryStore(cfg.History()))
+}
+
+func newSimOn(t *testing.T, store Store) *sim {
+	return &sim{t: t, e: NewEngine(DefaultConfig(), store), now: 1_800_000_000}
 }
 
 // run sends perSec messages each second from the given number of users.
@@ -32,9 +36,7 @@ func (s *sim) run(seconds, perSec, users int, edit func(*chat.Message)) {
 			if edit != nil {
 				edit(&m)
 			}
-			if err := s.e.Observe(context.Background(), m); err != nil {
-				s.t.Fatal(err)
-			}
+			s.e.Observe(m)
 			n++
 		}
 		s.now++

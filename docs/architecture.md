@@ -2,12 +2,12 @@
 
 HypeClip watches Twitch chat, detects sudden bursts of activity and clips the moment that caused them.
 
-**Status:** live chat ingestion, recording and hype scoring work today. Clipping and the dashboard are in progress.
+**Status:** live chat ingestion, recording and Redis-backed hype scoring work today. Clipping and the dashboard are in progress.
 
 ```
 Twitch EventSub (WebSocket) ──► internal/twitch/eventsub ──► internal/live ──┬──► cmd/watch   (terminal)
 Twitch Helix (REST) ◄── lookups, subscriptions ──────────────────┘           ├──► cmd/record  (JSON Lines)
-                                                                             └──► cmd/hype    (scores, spikes)
+                                                                             └──► cmd/hype    (scores, spikes) ◄──► Redis
 ```
 
 ## Ingestion
@@ -39,4 +39,23 @@ score = z × (1 + 0.5 × rise in emote share) × (unique chatters / messages)
 - A spike needs a score of 5 for 2 consecutive seconds from at least 8 people, at most once a minute per channel.
 - Bots and `!commands` are ignored. 7TV, BetterTTV and FrankerFaceZ emotes are matched by name.
 
-These settings are starting values that have not been tuned against labeled moments yet.
+## Scoring state
+Live scoring keeps its state in Redis, so a restarted process resumes with its baseline and cooldowns.
+
+| Key | Type | Contents |
+|---|---|---|
+| `hype:{channel}:counts:<minute>` | hash | messages and emotes per second |
+| `hype:{channel}:chatters:<second>` | HyperLogLog | unique chatters |
+| `hype:{channel}:state` | hash | first and last message, last spike |
+
+- Messages are totalled in the process and written once per second in a pipeline. Writes are absolute totals, so
+  a retry after a timeout can't count a message twice. This requires a single writer per channel.
+- Every watched second is written, including silent ones. A missing second means nobody was counting, and it is left
+  out of the baseline instead of being read as silence.
+- After downtime of up to a minute, scoring resumes once it has 5 fully watched seconds. After longer it warms up again.
+- If Redis is unreachable, scoring pauses while counting continues in memory, and the backlog is written on recovery.
+- Every key expires and nothing is persisted to disk: the data is only useful for minutes.
+- Known gap: a Twitch disconnect shorter than a minute, with the process still running, is read as silence.
+
+## Tuning
+The score settings are starting values that have not been tuned against labeled moments yet.

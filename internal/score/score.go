@@ -40,8 +40,11 @@ func DefaultConfig() Config {
 	}
 }
 
-// History is how many seconds of counters a Store must keep for this config.
-func (c Config) History() int { return c.Window + c.Baseline }
+// History is how many seconds a Store must remember for this config.
+func (c Config) History() int { return max(c.Window+c.Baseline, c.Cooldown) }
+
+// After a longer pause between ticks (a sleeping laptop, say) the seconds in between weren't watched.
+const maxStall = 5
 
 // Sample is one channel's state at one second.
 type Sample struct {
@@ -64,36 +67,63 @@ type Engine struct {
 }
 
 type channelState struct {
-	first, last int64 // seconds of the first and latest message since the last break
-	held        int
-	fired       bool // already reported the burst in progress
-	lastSpike   int64
+	State
+	watched int64 // seconds before this are committed; 0 until this process sees a message
+	held    int
+	fired   bool // already reported the burst in progress
 }
 
 func NewEngine(cfg Config, store Store) *Engine {
 	return &Engine{cfg: cfg, store: store, channels: map[string]*channelState{}}
 }
 
+// Restore picks up what an earlier process saved, and returns the channels whose baseline is still
+// recent enough to use. Call it before the first Observe.
+func (e *Engine) Restore(ctx context.Context, channels []string, now time.Time) ([]string, error) {
+	states, err := e.store.LoadStates(ctx, channels)
+	if err != nil {
+		return nil, err
+	}
+	var resumed []string
+	for _, name := range channels {
+		st, ok := states[name]
+		if !ok {
+			continue
+		}
+		// Kept even when the baseline is too old, because the cooldown may still apply.
+		e.channels[name] = &channelState{State: st}
+		if now.Unix()-st.Last <= int64(e.cfg.Break) {
+			resumed = append(resumed, name)
+		}
+	}
+	return resumed, nil
+}
+
 // Observe counts one message.
-func (e *Engine) Observe(ctx context.Context, m chat.Message) error {
+func (e *Engine) Observe(m chat.Message) {
 	if ignored(m) {
-		return nil
+		return
 	}
 	sec := m.ReceivedAt.Unix()
 	st := e.channels[m.ChannelLogin]
 	if st == nil {
-		st = &channelState{first: sec, last: sec}
+		st = &channelState{State: State{First: sec, Last: sec}, watched: sec}
 		e.channels[m.ChannelLogin] = st
 	}
-	// After an outage the missing seconds look like silence, and normal chat would look like a burst.
-	if sec-st.last > int64(e.cfg.Break) {
-		st.first, st.held, st.fired = sec, 0, false
+	if st.watched == 0 {
+		// Restored: this second began before we were listening, so its count would be too low.
+		st.watched = sec + 1
 	}
-	st.last = max(st.last, sec)
-	return e.store.Add(ctx, m.ChannelLogin, sec, m.UserID, len(m.Emotes) > 0)
+	// After an outage the missing seconds look like silence, and normal chat would look like a burst.
+	if sec-st.Last > int64(e.cfg.Break) {
+		st.First, st.held, st.fired = sec, 0, false
+	}
+	st.Last = max(st.Last, sec)
+	e.store.Add(m.ChannelLogin, sec, m.UserID, len(m.Emotes) > 0)
 }
 
-// Tick scores every channel on the full seconds before now. Call it once per second.
+// Tick scores every channel on the full seconds before now. Call it once per second. If the store
+// fails, counting continues and the next Tick catches up. Samples returned with an error are valid.
 func (e *Engine) Tick(ctx context.Context, now time.Time) ([]Sample, error) {
 	names := make([]string, 0, len(e.channels))
 	for name := range e.channels {
@@ -101,47 +131,72 @@ func (e *Engine) Tick(ctx context.Context, now time.Time) ([]Sample, error) {
 	}
 	slices.Sort(names)
 
-	out := make([]Sample, 0, len(names))
-	for _, name := range names {
-		s, err := e.sample(ctx, name, now.Unix())
-		if err != nil {
-			return nil, err
+	sec := now.Unix()
+	var spans []Span
+	queries := make([]Query, len(names))
+	for i, name := range names {
+		st := e.channels[name]
+		if st.watched > 0 && st.watched < sec {
+			from := st.watched
+			if sec-from > maxStall {
+				from = sec - 1
+			}
+			spans = append(spans, Span{name, from, sec})
+			st.watched = sec
 		}
-		e.applyRules(&s, e.channels[name], now.Unix())
-		out = append(out, s)
+		split := sec - int64(e.cfg.Window)
+		from := min(split, max(st.First, split-int64(e.cfg.Baseline)))
+		queries[i] = Query{Span{name, from, sec}, split}
 	}
-	return out, nil
+
+	err := e.store.Commit(ctx, spans)
+	var windows []Window
+	if err == nil {
+		windows, err = e.store.Read(ctx, queries)
+	}
+	if err != nil {
+		for _, st := range e.channels {
+			st.held = 0 // the threshold must be held for consecutive seconds, and this one is unknown
+		}
+		return nil, err
+	}
+
+	out := make([]Sample, len(names))
+	states := make(map[string]State, len(names))
+	for i, name := range names {
+		st := e.channels[name]
+		out[i] = e.sample(name, st, sec, windows[i])
+		e.applyRules(&out[i], st, sec)
+		states[name] = st.State
+	}
+	return out, e.store.SaveStates(ctx, states)
 }
 
-func (e *Engine) sample(ctx context.Context, channel string, now int64) (Sample, error) {
-	st, window := e.channels[channel], int64(e.cfg.Window)
-	s := Sample{Channel: channel, At: time.Unix(now, 0)}
-	split := now - window
-	from := max(st.first, split-int64(e.cfg.Baseline))
-	if split < from {
-		from = split
+func (e *Engine) sample(channel string, st *channelState, now int64, w Window) Sample {
+	s := Sample{Channel: channel, At: time.Unix(now, 0), Chatters: w.Chatters}
+	split := len(w.Buckets) - e.cfg.Window
+	recent := w.Buckets[split:]
+	// Unwatched seconds are left out. Counting them as zero would lower "normal" and make ordinary
+	// chat look like a burst.
+	past := make([]Bucket, 0, split)
+	for _, b := range w.Buckets[:split] {
+		if b.Known {
+			past = append(past, b)
+		}
 	}
-
-	buckets, err := e.store.Buckets(ctx, channel, from, now)
-	if err != nil {
-		return s, err
-	}
-	past, recent := buckets[:split-from], buckets[split-from:]
 
 	msgs, emotes := sum(recent)
-	s.Rate = float64(msgs) / float64(window)
+	s.Rate = float64(msgs) / float64(e.cfg.Window)
 	s.EmoteShare = share(emotes, msgs)
 	pastMsgs, pastEmotes := sum(past)
 	if len(past) > 0 {
 		s.Normal = float64(pastMsgs) / float64(len(past))
 	}
-	if s.Chatters, err = e.store.Chatters(ctx, channel, split, now); err != nil {
-		return s, err
-	}
 
-	s.Ready = len(past) >= e.cfg.Warmup && now-st.last <= int64(e.cfg.Break)
+	watched := !slices.ContainsFunc(recent, func(b Bucket) bool { return !b.Known })
+	s.Ready = watched && len(past) >= e.cfg.Warmup && now-st.Last <= int64(e.cfg.Break)
 	if !s.Ready || msgs == 0 {
-		return s, nil
+		return s
 	}
 
 	mean, dev := blockStats(past, e.cfg.Window)
@@ -151,7 +206,7 @@ func (e *Engine) sample(ctx context.Context, channel string, now int64) (Sample,
 	// One person sending 20 messages is spam; 20 people sending one each is hype.
 	breadth := float64(s.Chatters) / float64(msgs)
 	s.Score = z * (1 + e.cfg.EmoteWeight*lift) * min(1, breadth)
-	return s, nil
+	return s
 }
 
 func (e *Engine) applyRules(s *Sample, st *channelState, now int64) {
@@ -160,8 +215,8 @@ func (e *Engine) applyRules(s *Sample, st *channelState, now int64) {
 		return
 	}
 	st.held++
-	if st.held >= e.cfg.Hold && !st.fired && now-st.lastSpike >= int64(e.cfg.Cooldown) {
-		s.Spike, st.fired, st.lastSpike = true, true, now
+	if st.held >= e.cfg.Hold && !st.fired && now-st.LastSpike >= int64(e.cfg.Cooldown) {
+		s.Spike, st.fired, st.LastSpike = true, true, now
 	}
 }
 
