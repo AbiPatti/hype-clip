@@ -1,6 +1,10 @@
 package score
 
-import "context"
+import (
+	"context"
+
+	"github.com/AbiPatti/hype-clip/internal/chat"
+)
 
 // Bucket is one second of a channel's chat.
 type Bucket struct {
@@ -9,16 +13,25 @@ type Bucket struct {
 	Known    bool // false if nobody was counting, which is not the same as zero messages
 }
 
-// Span is the seconds [From, To) of one channel. All times are Unix seconds.
-type Span struct {
-	Channel  string
-	From, To int64
+// Tally is one channel's total for a second.
+type Tally struct {
+	Messages int
+	Emotes   int
+	Users    map[string]struct{}
 }
 
-// Query asks for the counts in [From, To) and the distinct chatters in [Split, To).
+func (t *Tally) add(m chat.Message) {
+	t.Messages++
+	if len(m.Emotes) > 0 {
+		t.Emotes++
+	}
+	t.Users[m.UserID] = struct{}{}
+}
+
+// Query asks for the counts in [From, To) and the distinct chatters in [Split, To), in Unix seconds.
 type Query struct {
-	Span
-	Split int64
+	Channel         string
+	From, Split, To int64
 }
 
 type Window struct {
@@ -26,20 +39,20 @@ type Window struct {
 	Chatters int
 }
 
-// State is what the engine must remember about a channel besides its counts.
+// State is what must be remembered about a channel besides its counts.
 type State struct {
-	First     int64 `redis:"first"` // first and latest message since the last break
+	First     int64 `redis:"first"` // first and latest second with a message since the last break
 	Last      int64 `redis:"last"`
+	Next      int64 `redis:"next"`  // seconds before this are already counted
+	Held      int   `redis:"held"`  // consecutive seconds above the threshold
+	Fired     bool  `redis:"fired"` // already reported the burst in progress
 	LastSpike int64 `redis:"last_spike"`
 }
 
 // Store keeps per-second counters and channel state. Not safe for concurrent use.
 type Store interface {
-	// Add counts one message locally. It becomes visible once Commit covers its second.
-	Add(channel string, sec int64, userID string, hasEmote bool)
-	// Commit declares that every second in the spans was fully watched. After an error the counts
-	// are kept and written by a later Commit.
-	Commit(ctx context.Context, spans []Span) error
+	// Write sets the totals of one second, replacing any written before.
+	Write(ctx context.Context, sec int64, tallies map[string]*Tally) error
 	// Read answers the queries in order.
 	Read(ctx context.Context, queries []Query) ([]Window, error)
 	SaveStates(ctx context.Context, states map[string]State) error
@@ -56,52 +69,20 @@ type MemoryStore struct {
 
 type slot struct {
 	sec int64
-	Bucket
-	users map[string]struct{}
+	Tally
 }
 
-// NewMemoryStore keeps at least the given number of seconds.
+// NewMemoryStore keeps the given number of seconds.
 func NewMemoryStore(seconds int) *MemoryStore {
-	// The slack covers the second still being filled and a slightly late reader.
-	return &MemoryStore{size: int64(seconds) + 10, rings: map[string][]slot{}, states: map[string]State{}}
+	return &MemoryStore{size: int64(seconds), rings: map[string][]slot{}, states: map[string]State{}}
 }
 
-// at returns the slot for a second, or nil if it is older than the ring remembers.
-func (s *MemoryStore) at(channel string, sec int64) *slot {
-	ring := s.rings[channel]
-	if ring == nil {
-		ring = make([]slot, s.size)
-		s.rings[channel] = ring
-	}
-	b := &ring[sec%s.size]
-	if b.sec > sec {
-		return nil
-	}
-	if b.sec != sec {
-		*b = slot{sec: sec, users: map[string]struct{}{}}
-	}
-	return b
-}
-
-func (s *MemoryStore) Add(channel string, sec int64, userID string, hasEmote bool) {
-	b := s.at(channel, sec)
-	if b == nil {
-		return
-	}
-	b.Messages++
-	if hasEmote {
-		b.Emotes++
-	}
-	b.users[userID] = struct{}{}
-}
-
-func (s *MemoryStore) Commit(_ context.Context, spans []Span) error {
-	for _, sp := range spans {
-		for sec := sp.From; sec < sp.To; sec++ {
-			if b := s.at(sp.Channel, sec); b != nil {
-				b.Known = true
-			}
+func (s *MemoryStore) Write(_ context.Context, sec int64, tallies map[string]*Tally) error {
+	for channel, t := range tallies {
+		if s.rings[channel] == nil {
+			s.rings[channel] = make([]slot, s.size)
 		}
+		s.rings[channel][sec%s.size] = slot{sec: sec, Tally: *t}
 	}
 	return nil
 }
@@ -117,12 +98,12 @@ func (s *MemoryStore) Read(_ context.Context, queries []Query) ([]Window, error)
 		seen := map[string]struct{}{}
 		for sec := q.From; sec < q.To; sec++ {
 			b := &ring[sec%s.size]
-			if b.sec != sec || !b.Known {
+			if b.sec != sec {
 				continue
 			}
-			out[i].Buckets[sec-q.From] = b.Bucket
+			out[i].Buckets[sec-q.From] = Bucket{Messages: b.Messages, Emotes: b.Emotes, Known: true}
 			if sec >= q.Split {
-				for u := range b.users {
+				for u := range b.Users {
 					seen[u] = struct{}{}
 				}
 			}

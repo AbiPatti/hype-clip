@@ -35,6 +35,9 @@ data/
 # AWS SAM
 .aws-sam/
 
+# Downloaded code generators
+.tools/
+
 # OS / editor
 .DS_Store
 Thumbs.db

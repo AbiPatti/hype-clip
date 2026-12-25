@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"testing"
-	"time"
 
 	"github.com/AbiPatti/hype-clip/internal/chat"
 )
@@ -31,24 +30,30 @@ func (s *sim) run(seconds, perSec, users int, edit func(*chat.Message)) {
 	s.t.Helper()
 	n := 0
 	for range seconds {
+		var msgs []chat.Message
 		for range perSec {
-			m := chat.Message{ChannelLogin: "c", UserID: fmt.Sprint(n % users), Text: "hi", ReceivedAt: time.Unix(s.now, 0)}
+			m := chat.Message{ChannelLogin: "c", UserID: fmt.Sprint(n % users), Text: "hi"}
 			if edit != nil {
 				edit(&m)
 			}
-			s.e.Observe(m)
+			msgs = append(msgs, m)
 			n++
 		}
-		s.now++
-		samples, err := s.e.Tick(context.Background(), time.Unix(s.now, 0))
-		if err != nil {
-			s.t.Fatal(err)
-		}
-		for _, x := range samples {
-			s.last = x
-			if x.Spike {
-				s.spikes = append(s.spikes, s.now)
-			}
+		s.second(msgs)
+	}
+}
+
+func (s *sim) second(msgs []chat.Message) {
+	s.t.Helper()
+	samples, err := s.e.Score(context.Background(), Second{s.now, []string{"c"}, msgs})
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	s.now++
+	for _, x := range samples {
+		s.last = x
+		if x.Spike {
+			s.spikes = append(s.spikes, s.now)
 		}
 	}
 }
@@ -87,7 +92,7 @@ func TestNotHype(t *testing.T) {
 		"one spammer":     func(s *sim) { s.run(20, 20, 1, nil) },
 		"giveaway":        func(s *sim) { s.run(20, 20, 1000, func(m *chat.Message) { m.Text = "!join" }) },
 		"bot":             func(s *sim) { s.run(20, 20, 1000, func(m *chat.Message) { m.UserLogin = "nightbot" }) },
-		"back from break": func(s *sim) { s.now += 120; s.run(50, 20, 1000, nil) },
+		"back from break": func(s *sim) { s.run(120, 0, 1, nil); s.run(50, 20, 1000, nil) },
 	}
 	for name, burst := range cases {
 		t.Run(name, func(t *testing.T) {

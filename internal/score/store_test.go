@@ -2,10 +2,14 @@ package score
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"os"
+	"slices"
 	"testing"
 	"time"
 
+	"github.com/AbiPatti/hype-clip/internal/chat"
 	"github.com/alicebob/miniredis/v2"
 	"github.com/redis/go-redis/v9"
 )
@@ -39,39 +43,33 @@ func onRedis(t *testing.T, opt *redis.Options, seconds int, test func(*testing.T
 	test(t, func() Store { return NewRedisStore(rdb, seconds) })
 }
 
-func (s *sim) restart(store Store, downFor int64) (resumed int) {
-	s.t.Helper()
-	s.now += downFor
-	s.e = NewEngine(DefaultConfig(), store)
-	names, err := s.e.Restore(ctx, []string{"c", "never-seen"}, time.Unix(s.now, 0))
-	if err != nil {
-		s.t.Fatal(err)
+func (s *sim) restart(store Store) { s.e = NewEngine(DefaultConfig(), store) }
+
+func tally(messages, emotes int, users ...string) *Tally {
+	t := &Tally{Messages: messages, Emotes: emotes, Users: map[string]struct{}{}}
+	for _, u := range users {
+		t.Users[u] = struct{}{}
 	}
-	return len(names)
+	return t
 }
 
 func TestStoreCounts(t *testing.T) {
 	eachStore(t, func(t *testing.T, open func() Store) {
 		const at = 1_800_000_058 // the range crosses a minute, so it spans two Redis keys
 		s := open()
-		s.Add("a", at, "u1", true)
-		s.Add("a", at, "u1", false)
-		s.Add("a", at+2, "u2", false)
-		s.Add("a", at+4, "u3", false) // not committed
-		s.Add("b", at, "u9", false)
-		if err := s.Commit(ctx, []Span{{"a", at, at + 4}}); err != nil {
-			t.Fatal(err)
+		for _, w := range []struct {
+			sec int64
+			t   *Tally
+		}{{at, tally(2, 1, "u1")}, {at + 1, tally(0, 0)}, {at + 2, tally(1, 0, "u2")}, {at + 2, tally(2, 0, "u2", "u4")}} {
+			if err := s.Write(ctx, w.sec, map[string]*Tally{"a": w.t}); err != nil {
+				t.Fatal(err)
+			}
 		}
-		s.Add("a", at+2, "u4", false) // late, picked up by the next commit
-		if err := s.Commit(ctx, []Span{{"a", at + 3, at + 4}}); err != nil {
-			t.Fatal(err)
-		}
-
-		w, err := open().Read(ctx, []Query{{Span{"a", at - 1, at + 5}, at + 1}, {Span{"b", at, at + 1}, at}})
+		w, err := open().Read(ctx, []Query{{"a", at - 1, at + 1, at + 4}, {"b", at, at, at + 1}})
 		if err != nil {
 			t.Fatal(err)
 		}
-		want := []Bucket{{}, {2, 1, true}, {0, 0, true}, {2, 0, true}, {0, 0, true}, {}}
+		want := []Bucket{{}, {2, 1, true}, {0, 0, true}, {2, 0, true}, {}}
 		for i, b := range w[0].Buckets {
 			if b != want[i] {
 				t.Errorf("second %d: got %+v, want %+v", i, b, want[i])
@@ -81,7 +79,20 @@ func TestStoreCounts(t *testing.T) {
 			t.Errorf("got %d chatters, want 2", w[0].Chatters)
 		}
 		if w[1].Buckets[0].Known {
-			t.Error("uncommitted channel should be unknown")
+			t.Error("channel never written should be unknown")
+		}
+	})
+}
+
+func TestStateRoundTrip(t *testing.T) {
+	eachStore(t, func(t *testing.T, open func() Store) {
+		want := State{First: 1, Last: 2, Next: 3, Held: 4, Fired: true, LastSpike: 5}
+		if err := open().SaveStates(ctx, map[string]State{"a": want}); err != nil {
+			t.Fatal(err)
+		}
+		got, err := open().LoadStates(ctx, []string{"a", "never-seen"})
+		if err != nil || len(got) != 1 || got["a"] != want {
+			t.Fatalf("got %+v, %v", got, err)
 		}
 	})
 }
@@ -96,24 +107,82 @@ func TestBurstOnEveryStore(t *testing.T) {
 	})
 }
 
-func TestRestartKeepsBaseline(t *testing.T) {
-	for _, down := range []int64{0, 1, 30, 55} {
+func TestUnwatchedSecondsAreNotSilence(t *testing.T) {
+	for _, gap := range []int64{0, 1, 30, 55} {
 		eachStore(t, func(t *testing.T, open func() Store) {
 			s := newSimOn(t, open())
 			s.run(300, 10, 1000, nil)
-			if n := s.restart(open(), down); n != 1 {
-				t.Fatalf("resumed %d channels, want 1", n)
-			}
+			s.now += gap
+			s.restart(open())
 			// Ordinary chat must not look like a burst just because nobody counted for a while.
 			s.run(8, 10, 1000, nil)
 			s.want(0)
 			if !s.last.Ready || s.last.Normal != 10 {
-				t.Fatalf("down %ds: want ready with normal 10, got %+v", down, s.last)
+				t.Fatalf("gap %ds: want ready with normal 10, got %+v", gap, s.last)
 			}
 			s.run(5, 60, 1000, nil)
 			s.want(1)
 		})
 	}
+}
+
+// With no seconds missing, a restart must not change a single score.
+func TestRestartIsInvisible(t *testing.T) {
+	eachStore(t, func(t *testing.T, open func() Store) {
+		play := func(restarts bool) (scores []float64, spikes []int64) {
+			s := newSimOn(t, open())
+			for i := range 420 {
+				rate := 3
+				if i > 200 && i < 290 { // longer than the cooldown, so forgetting Fired would fire twice
+					rate = 40 + i
+				}
+				s.run(1, rate, 1000, nil)
+				scores = append(scores, s.last.Score)
+				if restarts {
+					s.restart(open())
+				}
+			}
+			for _, at := range s.spikes {
+				spikes = append(spikes, at-s.now)
+			}
+			return scores, spikes
+		}
+		wantScores, wantSpikes := play(false)
+		if len(wantSpikes) == 0 {
+			t.Fatal("the test chat should spike")
+		}
+		if err := open().SaveStates(ctx, map[string]State{"c": {}}); err != nil {
+			t.Fatal(err)
+		}
+		scores, spikes := play(true)
+		if !slices.Equal(scores, wantScores) || !slices.Equal(spikes, wantSpikes) {
+			t.Errorf("restarting changed the result: spikes %v, want %v", spikes, wantSpikes)
+		}
+	})
+}
+
+func TestRepeatedSecondIsIgnored(t *testing.T) {
+	eachStore(t, func(t *testing.T, open func() Store) {
+		s := newSimOn(t, open())
+		s.run(70, 2, 1000, nil)
+		for _, restart := range []bool{false, true} {
+			if restart {
+				s.restart(open())
+			}
+			msgs := make([]chat.Message, 500)
+			for i := range msgs {
+				msgs[i] = chat.Message{ChannelLogin: "c", UserID: fmt.Sprint(i)}
+			}
+			got, err := s.e.Score(ctx, Second{s.now - 1, []string{"c"}, msgs})
+			if err != nil || len(got) != 0 {
+				t.Fatalf("restart=%v: want nothing, got %+v, %v", restart, got, err)
+			}
+		}
+		s.run(1, 2, 1000, nil)
+		if s.last.Rate != 2 {
+			t.Errorf("rate %.1f, want 2", s.last.Rate)
+		}
+	})
 }
 
 func TestRestartKeepsCooldown(t *testing.T) {
@@ -122,67 +191,79 @@ func TestRestartKeepsCooldown(t *testing.T) {
 		s.run(300, 2, 1000, nil)
 		s.run(5, 20, 1000, nil)
 		s.want(1)
-		s.restart(open(), 5)
-		s.run(8, 2, 1000, nil)
+		s.restart(open())
+		s.run(13, 2, 1000, nil)
 		s.run(5, 60, 1000, nil)
 		s.want(1)
 	})
 }
 
-func TestLongDowntimeStartsOver(t *testing.T) {
+func TestLongGapStartsOver(t *testing.T) {
 	eachStore(t, func(t *testing.T, open func() Store) {
 		s := newSimOn(t, open())
 		s.run(300, 2, 1000, nil)
-		if n := s.restart(open(), 120); n != 0 {
-			t.Fatalf("resumed %d channels, want 0", n)
-		}
+		s.now += 120
+		s.restart(open())
 		s.run(50, 20, 1000, nil)
 		s.want(0)
 	})
 }
 
-func TestStalledProcessIsNotSilence(t *testing.T) {
-	s := newSim(t)
-	s.run(300, 10, 1000, nil)
-	s.now += 40
-	s.run(10, 10, 1000, nil)
-	s.want(0)
-	if s.last.Normal != 10 {
-		t.Errorf("normal %.2f, want 10", s.last.Normal)
-	}
+// failing makes one kind of Store call fail, after it may already have taken effect.
+type failing struct {
+	Store
+	write, save bool
 }
 
-func TestRedisOutage(t *testing.T) {
-	for _, loseData := range []bool{false, true} {
-		mr := miniredis.RunT(t)
-		rdb := redis.NewClient(&redis.Options{Addr: mr.Addr()})
-		defer rdb.Close()
-		s := newSimOn(t, NewRedisStore(rdb, DefaultConfig().History()))
+var errDown = errors.New("down")
+
+func (f *failing) Write(ctx context.Context, sec int64, t map[string]*Tally) error {
+	if err := f.Store.Write(ctx, sec, t); err != nil || !f.write {
+		return err
+	}
+	return errDown
+}
+
+func (f *failing) SaveStates(ctx context.Context, st map[string]State) error {
+	if f.save {
+		return errDown
+	}
+	return f.Store.SaveStates(ctx, st)
+}
+
+func TestFailedSecondCanBeRetried(t *testing.T) {
+	eachStore(t, func(t *testing.T, open func() Store) {
+		f := &failing{Store: open()}
+		s := newSimOn(t, f)
 		s.run(300, 10, 1000, nil)
-
-		mr.SetError("down")
-		for range 20 {
-			for i := range 10 {
-				s.e.store.Add("c", s.now, string(rune('a'+i)), false)
+		msgs := []chat.Message{{ChannelLogin: "c", UserID: "1"}}
+		for _, step := range []*bool{&f.write, &f.save} {
+			*step = true
+			for range 3 {
+				if _, err := s.e.Score(ctx, Second{s.now, []string{"c"}, msgs}); !errors.Is(err, errDown) {
+					t.Fatalf("got %v", err)
+				}
 			}
-			s.now++
-			if _, err := s.e.Tick(ctx, time.Unix(s.now, 0)); err == nil {
-				t.Fatal("want an error while redis is down")
-			}
+			*step = false
 		}
-		mr.SetError("")
-		if loseData {
-			mr.FlushAll()
+		s.second(msgs)
+		if want := (4*10 + 1) / 5.0; s.last.Rate != want {
+			t.Errorf("rate %.2f, want %.2f", s.last.Rate, want)
 		}
+	})
+}
 
-		s.run(10, 10, 1000, nil)
-		s.want(0)
-		if s.last.Normal != 10 {
-			t.Errorf("loseData=%v: normal %.2f, want 10", loseData, s.last.Normal)
-		}
-		if s.last.Ready == loseData {
-			t.Errorf("loseData=%v: ready=%v", loseData, s.last.Ready)
-		}
+func TestRedisLosingItsDataMeansWarmup(t *testing.T) {
+	mr := miniredis.RunT(t)
+	rdb := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+	defer rdb.Close()
+	s := newSimOn(t, NewRedisStore(rdb, DefaultConfig().History()))
+	s.run(300, 10, 1000, nil)
+	mr.FlushAll()
+	s.run(50, 40, 1000, nil)
+	s.want(0)
+	if s.last.Ready {
+		t.Error("want warming up")
 	}
 }
 

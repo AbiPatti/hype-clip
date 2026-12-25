@@ -1,6 +1,7 @@
-// Command hype scores chat and reports spikes, live or from recordings.
+// Command hype scores chat and reports spikes. It runs as a service fed by cmd/ingest, or scores
+// recordings and exits.
 //
-//	go run ./cmd/hype -channels xqc,shroud
+//	go run ./cmd/hype
 //	go run ./cmd/hype -recorded [-channels xqc]
 package main
 
@@ -10,26 +11,30 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
+	"net"
+	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
-	"strings"
 	"time"
+
+	"github.com/redis/go-redis/v9"
 
 	"github.com/AbiPatti/hype-clip/internal/chat"
 	"github.com/AbiPatti/hype-clip/internal/config"
 	"github.com/AbiPatti/hype-clip/internal/emotes"
+	"github.com/AbiPatti/hype-clip/internal/hype"
 	"github.com/AbiPatti/hype-clip/internal/live"
 	"github.com/AbiPatti/hype-clip/internal/record"
 	"github.com/AbiPatti/hype-clip/internal/score"
-	"github.com/redis/go-redis/v9"
+	"github.com/AbiPatti/hype-clip/rpc/hypepb"
 )
 
 func main() {
-	channels := flag.String("channels", "", "comma-separated channel logins (default with -recorded: all)")
-	recorded := flag.Bool("recorded", false, "score saved chat from the data directory instead of live chat")
-	memory := flag.Bool("memory", false, "keep live counts in this process instead of Redis (lost on exit)")
+	recorded := flag.Bool("recorded", false, "score saved chat from the data directory instead of running the service")
+	channels := flag.String("channels", "", "with -recorded: comma-separated channel logins (default: all)")
 	threshold := flag.Float64("threshold", score.DefaultConfig().Threshold, "score that counts as hype")
+	memory := flag.Bool("memory", false, "keep counts in this process instead of Redis (lost on exit)")
 	flag.Parse()
 
 	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
@@ -39,12 +44,14 @@ func main() {
 	sc := score.DefaultConfig()
 	sc.Threshold = *threshold
 	cfg, err := config.Load()
-	if err == nil {
-		if *recorded {
-			err = runRecorded(ctx, log, cfg.DataDir, live.ParseLogins(*channels), sc)
-		} else {
-			err = runLive(ctx, log, cfg, live.ParseLogins(*channels), sc, *memory)
-		}
+	switch {
+	case err != nil:
+	case *recorded:
+		err = runRecorded(ctx, log, cfg.DataDir, live.ParseLogins(*channels), sc)
+	case *channels != "":
+		err = fmt.Errorf("-channels only works with -recorded; for live chat run: go run ./cmd/ingest -channels %s", *channels)
+	default:
+		err = runService(ctx, cfg, sc, *memory)
 	}
 	if err != nil && !errors.Is(err, context.Canceled) {
 		log.Error("hype failed", "err", err)
@@ -52,10 +59,7 @@ func main() {
 	}
 }
 
-func runLive(ctx context.Context, log *slog.Logger, cfg config.Config, logins []string, sc score.Config, memory bool) error {
-	if len(logins) == 0 {
-		return errors.New("pass at least one channel, e.g. -channels xqc, or use -recorded")
-	}
+func runService(ctx context.Context, cfg config.Config, sc score.Config, memory bool) error {
 	var store score.Store = score.NewMemoryStore(sc.History())
 	if !memory {
 		rdb, err := openRedis(ctx, cfg.RedisAddr)
@@ -66,71 +70,49 @@ func runLive(ctx context.Context, log *slog.Logger, cfg config.Config, logins []
 		store = score.NewRedisStore(rdb, sc.History())
 	}
 
-	src, err := live.Open(ctx, cfg, logins, log)
+	service := hype.NewServer(hype.NewScorer(sc, store))
+	mux := http.NewServeMux()
+	handler := hypepb.NewHypeServiceServer(service)
+	mux.Handle(handler.PathPrefix(), http.MaxBytesHandler(handler, maxRequest))
+	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 2 * time.Minute}
+	ln, err := net.Listen("tcp", cfg.HypeAddr)
 	if err != nil {
-		return err
+		return fmt.Errorf("is another hype already running? %w", err)
 	}
-	sets := map[string]emotes.Set{}
-	for _, ch := range src.Channels() {
-		sets[ch.Login] = loadEmotes(ctx, log, ch.Login, ch.ID)
-	}
-
-	msgs := make(chan chat.Message, 8192)
 	errc := make(chan error, 1)
-	go func() { errc <- src.Run(ctx, func(m chat.Message) { msgs <- m }) }()
+	go func() { errc <- srv.Serve(ln) }()
+	fmt.Printf("Hype service on http://%s, waiting for chat from cmd/ingest.\n\n", ln.Addr())
 
-	engine := score.NewEngine(sc, store)
-	resumed, err := engine.Restore(ctx, logins, time.Now())
-	if err != nil {
-		return err
-	}
-	recent := newRecent(sc.Window)
 	board := &scoreboard{threshold: sc.Threshold}
-	fmt.Printf("Scoring %s. Each channel needs about a minute of chat first.\n", strings.Join(logins, ", "))
-	if len(resumed) > 0 {
-		fmt.Printf("Resumed from Redis, no warm-up needed: %s\n", strings.Join(resumed, ", "))
-	}
-	fmt.Println()
-
-	tick := time.NewTicker(time.Second)
+	tick := time.NewTicker(250 * time.Millisecond)
 	defer tick.Stop()
-	storeDown := false
 	for {
 		select {
-		case m := <-msgs:
-			sets[m.ChannelLogin].Tag(&m)
-			recent.add(m)
-			engine.Observe(m)
 		case now := <-tick.C:
-			tickCtx, cancel := context.WithTimeout(ctx, tickTimeout)
-			samples, err := engine.Tick(tickCtx, now)
-			cancel()
-			if ctx.Err() != nil {
-				return nil
-			}
+			spikes, behind := service.Drain()
 			board.clear()
-			if down := err != nil; down != storeDown {
-				storeDown = down
-				if down {
-					log.Warn("Redis unavailable, scoring paused, still counting chat", "err", err)
-				} else {
-					log.Warn("Redis is back, scoring resumed")
-				}
+			if behind > 3*time.Second {
+				fmt.Printf("Caught up on chat from the last %.0fs that ingest was holding.\n", behind.Seconds())
 			}
-			for _, s := range samples {
-				if s.Spike {
-					printSpike(s, recent.top(s.Channel, s.At))
-				}
+			for _, s := range spikes {
+				printSpike(s)
 			}
-			board.draw(samples)
+			board.draw(service.Latest(), now)
 		case err := <-errc:
 			return err
+		case <-ctx.Done():
+			// Lets a batch being scored finish, so ingest gets its answer.
+			stopCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			return srv.Shutdown(stopCtx)
 		}
 	}
 }
 
-// tickTimeout keeps a stuck Redis from holding up the chat queue.
-const tickTimeout = 800 * time.Millisecond
+const (
+	maxRequest   = 32 << 20
+	redisTimeout = 800 * time.Millisecond
+)
 
 // quiet stops the Redis library printing over the scoreboard. Its errors are returned to us anyway.
 type quiet struct{}
@@ -139,7 +121,12 @@ func (quiet) Printf(context.Context, string, ...any) {}
 
 func openRedis(ctx context.Context, addr string) (*redis.Client, error) {
 	redis.SetLogger(quiet{})
-	rdb := redis.NewClient(&redis.Options{Addr: addr, DialTimeout: tickTimeout, ContextTimeoutEnabled: true})
+	rdb := redis.NewClient(&redis.Options{
+		Addr:                  addr,
+		DialTimeout:           redisTimeout,
+		ReadTimeout:           redisTimeout,
+		ContextTimeoutEnabled: true,
+	})
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	if err := rdb.Ping(ctx).Err(); err != nil {
@@ -153,35 +140,56 @@ func runRecorded(ctx context.Context, log *slog.Logger, dir string, logins []str
 	if len(logins) == 0 {
 		logins = []string{"*"}
 	}
-	// Grouped by channel, then sorted by date.
-	var files []string
 	for _, login := range logins {
-		found, err := filepath.Glob(filepath.Join(dir, login, "*.jsonl"))
+		dirs, err := filepath.Glob(filepath.Join(dir, login))
 		if err != nil {
 			return err
 		}
-		if len(found) == 0 {
-			if login == "*" {
-				return fmt.Errorf("no recordings in %s; run cmd/record first", dir)
+		found := false
+		for _, d := range dirs {
+			files, err := filepath.Glob(filepath.Join(d, "*.jsonl")) // sorted, so oldest day first
+			if err != nil {
+				return err
 			}
+			if len(files) == 0 {
+				continue
+			}
+			found = true
+			if err := scoreFiles(ctx, log, files, sc); err != nil {
+				return err
+			}
+		}
+		if !found && login == "*" {
+			return fmt.Errorf("no recordings in %s; run cmd/record first", dir)
+		} else if !found {
 			return fmt.Errorf("no recordings of %s in %s", login, dir)
 		}
-		files = append(files, found...)
 	}
+	return nil
+}
 
-	engine := score.NewEngine(sc, score.NewMemoryStore(sc.History()))
+// scoreFiles replays one channel's recordings.
+func scoreFiles(ctx context.Context, log *slog.Logger, files []string, sc score.Config) error {
+	scorer := hype.NewScorer(sc, score.NewMemoryStore(sc.History()))
 	var (
-		recent         *recentChat
-		set            emotes.Set
-		channel        string
-		next           int64 // the next second to score
-		messages       int
-		spikes, scored int
+		set                      emotes.Set
+		cur                      score.Second
+		messages, spikes, scored int
 	)
-	summary := func() {
-		if channel != "" {
-			fmt.Printf("%s: %d messages, %d spikes in %.2f h scored\n\n", channel, messages, spikes, float64(scored)/3600)
+	flush := func() error {
+		samples, found, err := scorer.Score(ctx, cur)
+		for _, s := range samples {
+			if s.Ready {
+				scored++
+			}
 		}
+		for _, s := range found {
+			spikes++
+			printSpike(s)
+		}
+		cur.Unix++
+		cur.Messages = nil
+		return err
 	}
 	for _, path := range files {
 		_, err := record.ReadFile(path, func(m chat.Message) error {
@@ -189,44 +197,35 @@ func runRecorded(ctx context.Context, log *slog.Logger, dir string, logins []str
 				return err
 			}
 			sec := m.ReceivedAt.Unix()
-			if m.ChannelLogin != channel {
-				summary()
-				channel, messages, spikes, scored = m.ChannelLogin, 0, 0, 0
-				engine = score.NewEngine(sc, score.NewMemoryStore(sc.History()))
-				recent = newRecent(sc.Window)
-				set = loadEmotes(ctx, log, channel, m.ChannelID)
-				next = sec
+			if messages == 0 {
+				set = loadEmotes(ctx, log, m.ChannelLogin, m.ChannelID)
+				cur = score.Second{Unix: sec, Channels: []string{m.ChannelLogin}}
 			}
-			// Past a break nothing can fire, so skip the dead time instead of ticking through it.
-			if sec-next > int64(sc.Break) {
-				next = sec
-			}
-			for ; next <= sec; next++ {
-				samples, err := engine.Tick(ctx, time.Unix(next, 0))
-				if err != nil {
+			for cur.Unix < sec {
+				if err := flush(); err != nil {
 					return err
 				}
-				for _, s := range samples {
-					if s.Ready {
-						scored++
-					}
-					if s.Spike {
-						spikes++
-						printSpike(s, recent.top(s.Channel, s.At))
-					}
+				// Past a break nothing can fire, so skip the dead time instead of scoring through it.
+				if sec-cur.Unix > int64(sc.Break) {
+					cur.Unix = sec
 				}
 			}
 			messages++
 			set.Tag(&m)
-			recent.add(m)
-			engine.Observe(m)
+			cur.Messages = append(cur.Messages, m)
 			return nil
 		})
 		if err != nil {
 			return err
 		}
 	}
-	summary()
+	if messages == 0 {
+		return nil
+	}
+	if err := flush(); err != nil {
+		return err
+	}
+	fmt.Printf("%s: %d messages, %d spikes in %.2f h scored\n\n", cur.Channels[0], messages, spikes, float64(scored)/3600)
 	return nil
 }
 

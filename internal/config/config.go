@@ -19,6 +19,9 @@ type Config struct {
 	// DataDir holds recorded chat. It can point at another drive.
 	DataDir   string
 	RedisAddr string
+	// HypeAddr is where the hype service listens; HypeURL is how other services reach it.
+	HypeAddr string
+	HypeURL  string
 }
 
 func Load() (Config, error) {
@@ -34,8 +37,15 @@ func Load() (Config, error) {
 		TokenPath:          getenv("HYPECLIP_TOKEN_PATH", ".hypeclip/token.json"),
 		DataDir:            getenv("HYPECLIP_DATA_DIR", "data"),
 		RedisAddr:          getenv("REDIS_ADDR", "127.0.0.1:6379"),
+		HypeAddr:           getenv("HYPE_ADDR", "127.0.0.1:8090"),
+		HypeURL:            getenv("HYPE_URL", "http://127.0.0.1:8090"),
 	}
 
+	return c, nil
+}
+
+// RequireTwitch fails if the Twitch app credentials are missing. Not every command needs them.
+func (c Config) RequireTwitch() error {
 	var missing []string
 	if c.TwitchClientID == "" {
 		missing = append(missing, "TWITCH_CLIENT_ID")
@@ -44,9 +54,9 @@ func Load() (Config, error) {
 		missing = append(missing, "TWITCH_CLIENT_SECRET")
 	}
 	if len(missing) > 0 {
-		return Config{}, fmt.Errorf("missing required env: %s", strings.Join(missing, ", "))
+		return fmt.Errorf("missing required env: %s", strings.Join(missing, ", "))
 	}
-	return c, nil
+	return nil
 }
 
 func getenv(key, fallback string) string {

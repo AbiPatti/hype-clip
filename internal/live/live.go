@@ -17,6 +17,9 @@ import (
 )
 
 type Source struct {
+	// OnConnection, if set before Run, reports when chat starts and stops flowing.
+	OnConnection func(up bool)
+
 	helix    *twitch.Helix
 	tokens   *twitch.TokenSource
 	channels []twitch.User
@@ -25,6 +28,9 @@ type Source struct {
 
 // Open loads the saved login and resolves the channel names, failing if any doesn't exist.
 func Open(ctx context.Context, cfg config.Config, logins []string, log *slog.Logger) (*Source, error) {
+	if err := cfg.RequireTwitch(); err != nil {
+		return nil, err
+	}
 	oauth := &twitch.OAuth{
 		ClientID:     cfg.TwitchClientID,
 		ClientSecret: cfg.TwitchClientSecret,
@@ -60,7 +66,7 @@ func (s *Source) Run(ctx context.Context, onChat func(chat.Message)) error {
 		}
 	}()
 
-	client := &eventsub.Client{Logger: s.log, Subscribe: s.subscribe, OnChat: onChat}
+	client := &eventsub.Client{Logger: s.log, Subscribe: s.subscribe, OnChat: onChat, OnConnection: s.OnConnection}
 	err := client.Run(runCtx)
 	if ctx.Err() != nil {
 		return nil

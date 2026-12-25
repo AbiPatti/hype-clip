@@ -43,9 +43,6 @@ func DefaultConfig() Config {
 // History is how many seconds a Store must remember for this config.
 func (c Config) History() int { return max(c.Window+c.Baseline, c.Cooldown) }
 
-// After a longer pause between ticks (a sleeping laptop, say) the seconds in between weren't watched.
-const maxStall = 5
-
 // Sample is one channel's state at one second.
 type Sample struct {
 	Channel    string
@@ -59,120 +56,119 @@ type Sample struct {
 	Spike      bool // true only on the second a spike is declared
 }
 
-// Engine scores any number of channels. Not safe for concurrent use.
+// Engine scores any number of channels. All it knows is in the Store. Not safe for concurrent use.
 type Engine struct {
 	cfg      Config
 	store    Store
-	channels map[string]*channelState
-}
-
-type channelState struct {
-	State
-	watched int64 // seconds before this are committed; 0 until this process sees a message
-	held    int
-	fired   bool // already reported the burst in progress
+	channels map[string]State
 }
 
 func NewEngine(cfg Config, store Store) *Engine {
-	return &Engine{cfg: cfg, store: store, channels: map[string]*channelState{}}
+	return &Engine{cfg: cfg, store: store, channels: map[string]State{}}
 }
 
-// Restore picks up what an earlier process saved, and returns the channels whose baseline is still
-// recent enough to use. Call it before the first Observe.
-func (e *Engine) Restore(ctx context.Context, channels []string, now time.Time) ([]string, error) {
-	states, err := e.store.LoadStates(ctx, channels)
-	if err != nil {
+// Second is everything said in one complete second. Channels lists all that were being watched for
+// the whole of it, because a silent channel and an unwatched one mean different things.
+type Second struct {
+	Unix     int64
+	Channels []string
+	Messages []chat.Message
+}
+
+// Score counts one second and returns a sample for each of its channels, skipping channels that
+// already counted it. Seconds must arrive oldest first. On error nothing has changed, so the same
+// second can be passed again.
+func (e *Engine) Score(ctx context.Context, s Second) ([]Sample, error) {
+	if err := e.load(ctx, s.Channels); err != nil {
 		return nil, err
 	}
-	var resumed []string
-	for _, name := range channels {
-		st, ok := states[name]
-		if !ok {
-			continue
-		}
-		// Kept even when the baseline is too old, because the cooldown may still apply.
-		e.channels[name] = &channelState{State: st}
-		if now.Unix()-st.Last <= int64(e.cfg.Break) {
-			resumed = append(resumed, name)
+	tallies := map[string]*Tally{}
+	var names []string
+	for _, name := range s.Channels {
+		if tallies[name] == nil && s.Unix >= e.channels[name].Next {
+			tallies[name] = &Tally{Users: map[string]struct{}{}}
+			names = append(names, name)
 		}
 	}
-	return resumed, nil
-}
-
-// Observe counts one message.
-func (e *Engine) Observe(m chat.Message) {
-	if ignored(m) {
-		return
-	}
-	sec := m.ReceivedAt.Unix()
-	st := e.channels[m.ChannelLogin]
-	if st == nil {
-		st = &channelState{State: State{First: sec, Last: sec}, watched: sec}
-		e.channels[m.ChannelLogin] = st
-	}
-	if st.watched == 0 {
-		// Restored: this second began before we were listening, so its count would be too low.
-		st.watched = sec + 1
-	}
-	// After an outage the missing seconds look like silence, and normal chat would look like a burst.
-	if sec-st.Last > int64(e.cfg.Break) {
-		st.First, st.held, st.fired = sec, 0, false
-	}
-	st.Last = max(st.Last, sec)
-	e.store.Add(m.ChannelLogin, sec, m.UserID, len(m.Emotes) > 0)
-}
-
-// Tick scores every channel on the full seconds before now. Call it once per second. If the store
-// fails, counting continues and the next Tick catches up. Samples returned with an error are valid.
-func (e *Engine) Tick(ctx context.Context, now time.Time) ([]Sample, error) {
-	names := make([]string, 0, len(e.channels))
-	for name := range e.channels {
-		names = append(names, name)
+	if len(names) == 0 {
+		return nil, nil
 	}
 	slices.Sort(names)
+	for _, m := range s.Messages {
+		if t := tallies[m.ChannelLogin]; t != nil && !ignored(m) {
+			t.add(m)
+		}
+	}
 
-	sec := now.Unix()
-	var spans []Span
+	now := s.Unix + 1
+	states := make(map[string]State, len(names))
 	queries := make([]Query, len(names))
 	for i, name := range names {
 		st := e.channels[name]
-		if st.watched > 0 && st.watched < sec {
-			from := st.watched
-			if sec-from > maxStall {
-				from = sec - 1
+		if tallies[name].Messages > 0 {
+			// Over a long silence "normal" goes stale, and ordinary chat would look like a burst.
+			if st.First == 0 || s.Unix-st.Last > int64(e.cfg.Break) {
+				st.First, st.Held, st.Fired = s.Unix, 0, false
 			}
-			spans = append(spans, Span{name, from, sec})
-			st.watched = sec
+			st.Last = s.Unix
 		}
-		split := sec - int64(e.cfg.Window)
-		from := min(split, max(st.First, split-int64(e.cfg.Baseline)))
-		queries[i] = Query{Span{name, from, sec}, split}
+		st.Next = now
+		states[name] = st
+
+		split := now - int64(e.cfg.Window)
+		from := split
+		if st.First > 0 {
+			from = min(split, max(st.First, split-int64(e.cfg.Baseline)))
+		}
+		queries[i] = Query{Channel: name, From: from, Split: split, To: now}
 	}
 
-	err := e.store.Commit(ctx, spans)
-	var windows []Window
-	if err == nil {
-		windows, err = e.store.Read(ctx, queries)
-	}
-	if err != nil {
-		for _, st := range e.channels {
-			st.held = 0 // the threshold must be held for consecutive seconds, and this one is unknown
-		}
+	if err := e.store.Write(ctx, s.Unix, tallies); err != nil {
 		return nil, err
 	}
-
-	out := make([]Sample, len(names))
-	states := make(map[string]State, len(names))
-	for i, name := range names {
-		st := e.channels[name]
-		out[i] = e.sample(name, st, sec, windows[i])
-		e.applyRules(&out[i], st, sec)
-		states[name] = st.State
+	windows, err := e.store.Read(ctx, queries)
+	if err != nil {
+		return nil, err
 	}
-	return out, e.store.SaveStates(ctx, states)
+	out := make([]Sample, len(names))
+	for i, name := range names {
+		st := states[name]
+		out[i] = e.sample(name, st, now, windows[i])
+		e.applyRules(&out[i], &st, now)
+		states[name] = st
+	}
+	// Saving Next last is what makes a retry safe: until then, the second counts as not done.
+	if err := e.store.SaveStates(ctx, states); err != nil {
+		return nil, err
+	}
+	for name, st := range states {
+		e.channels[name] = st
+	}
+	return out, nil
 }
 
-func (e *Engine) sample(channel string, st *channelState, now int64, w Window) Sample {
+// load fetches what an earlier process saved about channels this one hasn't seen yet.
+func (e *Engine) load(ctx context.Context, channels []string) error {
+	var unseen []string
+	for _, name := range channels {
+		if _, ok := e.channels[name]; !ok {
+			unseen = append(unseen, name)
+		}
+	}
+	if len(unseen) == 0 {
+		return nil
+	}
+	saved, err := e.store.LoadStates(ctx, unseen)
+	if err != nil {
+		return err
+	}
+	for _, name := range unseen {
+		e.channels[name] = saved[name]
+	}
+	return nil
+}
+
+func (e *Engine) sample(channel string, st State, now int64, w Window) Sample {
 	s := Sample{Channel: channel, At: time.Unix(now, 0), Chatters: w.Chatters}
 	split := len(w.Buckets) - e.cfg.Window
 	recent := w.Buckets[split:]
@@ -209,14 +205,14 @@ func (e *Engine) sample(channel string, st *channelState, now int64, w Window) S
 	return s
 }
 
-func (e *Engine) applyRules(s *Sample, st *channelState, now int64) {
+func (e *Engine) applyRules(s *Sample, st *State, now int64) {
 	if !s.Ready || s.Score < e.cfg.Threshold || s.Chatters < e.cfg.MinChatters {
-		st.held, st.fired = 0, false
+		st.Held, st.Fired = 0, false
 		return
 	}
-	st.held++
-	if st.held >= e.cfg.Hold && !st.fired && now-st.LastSpike >= int64(e.cfg.Cooldown) {
-		s.Spike, st.fired, st.LastSpike = true, true, now
+	st.Held++
+	if st.Held >= e.cfg.Hold && !st.Fired && now-st.LastSpike >= int64(e.cfg.Cooldown) {
+		s.Spike, st.Fired, st.LastSpike = true, true, now
 	}
 }
 

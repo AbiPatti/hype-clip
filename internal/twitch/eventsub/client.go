@@ -37,7 +37,10 @@ type Client struct {
 	Subscribe func(ctx context.Context, sessionID string) error
 	// OnChat runs on the read loop: a slow handler backs up the socket, so hand work off.
 	OnChat func(chat.Message)
-	Logger *slog.Logger
+	// OnConnection, if set, reports when chat starts and stops flowing, on the same goroutine as OnChat.
+	// A handoff between servers isn't a stop.
+	OnConnection func(up bool)
+	Logger       *slog.Logger
 
 	grace time.Duration // overrides keepaliveGrace in tests
 }
@@ -98,6 +101,11 @@ func (c *Client) runSession(ctx context.Context) error {
 		return fmt.Errorf("subscribe: %w", err)
 	}
 	log.Info("eventsub connected", "session", sess.ID, "keepalive", sess.keepalive())
+
+	if c.OnConnection != nil {
+		c.OnConnection(true)
+		defer c.OnConnection(false)
+	}
 
 	events := make(chan event)
 	go c.pump(ctx, current, sess, events)

@@ -1,0 +1,70 @@
+syntax = "proto3";
+
+package hypeclip.hype.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/AbiPatti/hype-clip/rpc/hypepb";
+
+// HypeService scores chat and detects spikes.
+service HypeService {
+  // IngestBatch counts and scores whole seconds of chat. It succeeds only once they are stored.
+  // Seconds already counted are ignored, so a batch can always be sent again.
+  rpc IngestBatch(IngestBatchRequest) returns (IngestBatchResponse);
+
+  // GetScores returns the latest score of every channel, or only of those asked for.
+  rpc GetScores(GetScoresRequest) returns (GetScoresResponse);
+}
+
+message IngestBatchRequest {
+  repeated Second seconds = 1; // oldest first
+}
+
+message Second {
+  int64 unix = 1;
+  // Every channel that was being watched for this whole second, including silent ones. A channel
+  // missing here is unknown, not silent.
+  repeated string channels = 2;
+  repeated ChatMessage messages = 3;
+}
+
+message ChatMessage {
+  string id = 1;
+  string channel_id = 2;
+  string channel_login = 3;
+  string user_id = 4;
+  string user_login = 5;
+  string user_name = 6;
+  string text = 7;
+  repeated Emote emotes = 8;
+  google.protobuf.Timestamp sent_at = 9;     // Twitch's clock
+  google.protobuf.Timestamp received_at = 10; // ingest's clock
+}
+
+message Emote {
+  string id = 1;
+  string name = 2;
+}
+
+message IngestBatchResponse {
+  int32 new_seconds = 1; // seconds that had not been counted before
+}
+
+message GetScoresRequest {
+  repeated string channels = 1;
+}
+
+message GetScoresResponse {
+  repeated Score scores = 1;
+}
+
+message Score {
+  string channel = 1;
+  google.protobuf.Timestamp at = 2;
+  bool ready = 3; // false while there is too little history to judge
+  double score = 4;
+  double rate = 5;   // messages per second now
+  double normal = 6; // messages per second in the baseline
+  double emote_share = 7;
+  int32 chatters = 8;
+}

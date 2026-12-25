@@ -40,6 +40,9 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	if err := cfg.RequireTwitch(); err != nil {
+		return err
+	}
 	redirect, err := url.Parse(cfg.TwitchRedirectURI)
 	if err != nil {
 		return fmt.Errorf("bad TWITCH_REDIRECT_URI: %w", err)
