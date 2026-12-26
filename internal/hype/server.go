@@ -27,6 +27,8 @@ const (
 type Server struct {
 	// OnSpike, if set before serving, is called for each spike. It must not block.
 	OnSpike func(Spike)
+	// OnReadings, if set before serving, is called for each scored second. It must not block.
+	OnReadings func(*hypepb.Readings)
 
 	mu     sync.Mutex // the scorer needs seconds one at a time, in order
 	scorer *Scorer
@@ -67,7 +69,10 @@ func (s *Server) IngestBatch(ctx context.Context, req *hypepb.IngestBatchRequest
 		}
 		if len(samples) > 0 {
 			resp.NewSeconds++
-			s.publish(samples, spikes)
+			s.remember(samples, spikes)
+			if s.OnReadings != nil {
+				s.OnReadings(s.scorer.readings(samples))
+			}
 			for _, x := range spikes {
 				if s.OnSpike != nil {
 					s.OnSpike(x)
@@ -78,7 +83,7 @@ func (s *Server) IngestBatch(ctx context.Context, req *hypepb.IngestBatchRequest
 	return resp, nil
 }
 
-func (s *Server) publish(samples []score.Sample, spikes []Spike) {
+func (s *Server) remember(samples []score.Sample, spikes []Spike) {
 	s.viewMu.Lock()
 	defer s.viewMu.Unlock()
 	for _, x := range samples {
@@ -94,16 +99,7 @@ func (s *Server) GetScores(_ context.Context, req *hypepb.GetScoresRequest) (*hy
 		if len(req.Channels) > 0 && !slices.Contains(req.Channels, x.Channel) {
 			continue
 		}
-		resp.Scores = append(resp.Scores, &hypepb.Score{
-			Channel:    x.Channel,
-			At:         timestamppb.New(x.At),
-			Ready:      x.Ready,
-			Score:      x.Score,
-			Rate:       x.Rate,
-			Normal:     x.Normal,
-			EmoteShare: x.EmoteShare,
-			Chatters:   int32(x.Chatters),
-		})
+		resp.Scores = append(resp.Scores, toProto(x))
 	}
 	return resp, nil
 }
@@ -127,6 +123,19 @@ func (s *Server) Drain() (spikes []Spike, behind time.Duration) {
 	spikes, behind = s.spikes, s.behind
 	s.spikes, s.behind = nil, 0
 	return spikes, behind
+}
+
+func toProto(x score.Sample) *hypepb.Score {
+	return &hypepb.Score{
+		Channel:    x.Channel,
+		At:         timestamppb.New(x.At),
+		Ready:      x.Ready,
+		Score:      x.Score,
+		Rate:       x.Rate,
+		Normal:     x.Normal,
+		EmoteShare: x.EmoteShare,
+		Chatters:   int32(x.Chatters),
+	}
 }
 
 func fromProto(p *hypepb.Second) score.Second {

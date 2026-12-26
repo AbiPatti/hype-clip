@@ -25,6 +25,8 @@ type Config struct {
 	// ClipperAddr and ClipperURL are the same pair for the clipper.
 	ClipperAddr string
 	ClipperURL  string
+	// APIAddr is where the dashboard is served.
+	APIAddr string
 }
 
 func Load() (Config, error) {
@@ -44,6 +46,7 @@ func Load() (Config, error) {
 		HypeURL:            getenv("HYPE_URL", "http://127.0.0.1:8090"),
 		ClipperAddr:        getenv("CLIPPER_ADDR", "127.0.0.1:8091"),
 		ClipperURL:         getenv("CLIPPER_URL", "http://127.0.0.1:8091"),
+		APIAddr:            getenv("API_ADDR", "127.0.0.1:8080"),
 	}
 
 	return c, nil

@@ -7,7 +7,11 @@ import (
 
 	"github.com/AbiPatti/hype-clip/internal/chat"
 	"github.com/AbiPatti/hype-clip/internal/score"
+	"github.com/AbiPatti/hype-clip/rpc/hypepb"
 )
+
+// maxWords is how many words describe a channel's chat at one second.
+const maxWords = 12
 
 // Spike is a moment worth clipping.
 type Spike struct {
@@ -27,11 +31,12 @@ type Scorer struct {
 	recent *recentChat
 	ids    map[string]string // channel login to ID
 	hold   time.Duration
+	limit  float64 // the score that counts as hype
 }
 
 func NewScorer(cfg score.Config, store score.Store) *Scorer {
 	return &Scorer{engine: score.NewEngine(cfg, store), recent: newRecent(cfg.Window), ids: map[string]string{},
-		hold: time.Duration(cfg.Hold) * time.Second}
+		hold: time.Duration(cfg.Hold) * time.Second, limit: cfg.Threshold}
 }
 
 // Score is score.Engine.Score, plus the spikes among the samples.
@@ -59,4 +64,17 @@ func (s *Scorer) Score(ctx context.Context, sec score.Second) ([]score.Sample, [
 		}
 	}
 	return samples, spikes, nil
+}
+
+// readings describes the second just scored, with what people were saying.
+func (s *Scorer) readings(samples []score.Sample) *hypepb.Readings {
+	out := &hypepb.Readings{Threshold: s.limit}
+	for _, x := range samples {
+		r := &hypepb.Reading{Score: toProto(x), Spike: x.Spike}
+		for _, w := range s.recent.words(x.Channel, x.At, maxWords) {
+			r.Words = append(r.Words, &hypepb.Word{Text: w.Text, Count: int32(w.Count), EmoteId: w.EmoteID})
+		}
+		out.Readings = append(out.Readings, r)
+	}
+	return out
 }

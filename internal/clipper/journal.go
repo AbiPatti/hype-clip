@@ -64,6 +64,30 @@ func OpenJournal(path string) (*Journal, error) {
 	return j, nil
 }
 
+// ReadFinished loads the finished clips from a journal file without touching it. Changes to the result
+// stay in memory. A missing file is an empty journal.
+func ReadFinished(path string) (*Journal, error) {
+	j := &Journal{clips: map[string]Clip{}}
+	raw, err := os.ReadFile(path)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	for line := range bytes.Lines(raw) {
+		var c Clip
+		if json.Unmarshal(line, &c) == nil && c.ID != "" {
+			j.remember(c)
+		}
+	}
+	j.order = slices.DeleteFunc(j.order, func(id string) bool {
+		working := j.clips[id].working()
+		if working {
+			delete(j.clips, id)
+		}
+		return working
+	})
+	return j, nil
+}
+
 func (j *Journal) remember(c Clip) {
 	if _, known := j.clips[c.ID]; !known {
 		j.order = append(j.order, c.ID)

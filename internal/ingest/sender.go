@@ -85,7 +85,7 @@ func (s *Sender) send(ctx context.Context) bool {
 	}
 	callCtx, cancel := context.WithTimeout(ctx, callTimeout)
 	defer cancel()
-	_, err := s.Hype.IngestBatch(callCtx, toProto(batch))
+	_, err := s.Hype.IngestBatch(callCtx, ToProto(batch))
 	var te twirp.Error
 	switch {
 	case err == nil:
@@ -125,7 +125,8 @@ func (s *Sender) report() {
 	s.messages = 0
 }
 
-func toProto(batch []score.Second) *hypepb.IngestBatchRequest {
+// ToProto is the request that delivers these seconds.
+func ToProto(batch []score.Second) *hypepb.IngestBatchRequest {
 	req := &hypepb.IngestBatchRequest{}
 	for _, sec := range batch {
 		p := &hypepb.Second{Unix: sec.Unix, Channels: sec.Channels}

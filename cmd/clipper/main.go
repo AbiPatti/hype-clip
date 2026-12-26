@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/AbiPatti/hype-clip/internal/bus"
 	"github.com/AbiPatti/hype-clip/internal/clipper"
 	"github.com/AbiPatti/hype-clip/internal/config"
 	"github.com/AbiPatti/hype-clip/internal/live"
@@ -85,6 +86,10 @@ func run(log *slog.Logger, dryRun bool, perHour int) error {
 		return err
 	}
 	defer service.Journal.Close()
+	// Only the dashboard needs this, so clips are made whether or not Redis is running.
+	rdb := bus.Connect(cfg.RedisAddr)
+	defer rdb.Close()
+	service.OnChange = bus.NewPublisher(ctx, rdb).Clip
 	service.Start(ctx)
 
 	handler := clipperpb.NewClipperServiceServer(service)

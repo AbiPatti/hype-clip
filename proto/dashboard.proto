@@ -1,0 +1,43 @@
+syntax = "proto3";
+
+package hypeclip.dashboard.v1;
+
+import "clipper.proto";
+import "hype.proto";
+
+option go_package = "github.com/AbiPatti/hype-clip/rpc/dashboardpb";
+
+// DashboardService answers what the page needs when it opens or reconnects. Everything after that is
+// pushed over GET /events.
+service DashboardService {
+  // GetChannels returns every channel heard from recently, with its last few minutes of readings.
+  rpc GetChannels(GetChannelsRequest) returns (GetChannelsResponse);
+
+  // ListClips passes the question on to the clipper, which owns the records.
+  rpc ListClips(hypeclip.clipper.v1.ListClipsRequest) returns (hypeclip.clipper.v1.ListClipsResponse);
+
+  // GetStatus says which parts of the system are working.
+  rpc GetStatus(GetStatusRequest) returns (Status);
+}
+
+message GetChannelsRequest {}
+
+message GetChannelsResponse {
+  repeated Channel channels = 1; // sorted by name
+  double threshold = 2;          // 0 until the first reading arrives
+}
+
+message Channel {
+  string name = 1;
+  repeated hypeclip.hype.v1.Reading history = 2; // oldest first; only the newest has words
+}
+
+message GetStatusRequest {}
+
+message Status {
+  bool ingest = 1; // readings are arriving, which needs chat
+  bool hype = 2;
+  bool redis = 3;
+  bool clipper = 4;
+  string replay = 5; // the day being replayed (2026-12-24), or empty when live
+}

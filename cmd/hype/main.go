@@ -20,6 +20,7 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
+	"github.com/AbiPatti/hype-clip/internal/bus"
 	"github.com/AbiPatti/hype-clip/internal/chat"
 	"github.com/AbiPatti/hype-clip/internal/config"
 	"github.com/AbiPatti/hype-clip/internal/emotes"
@@ -62,18 +63,25 @@ func main() {
 
 func runService(ctx context.Context, cfg config.Config, sc score.Config, memory bool) error {
 	var store score.Store = score.NewMemoryStore(sc.History())
-	if !memory {
+	var announce *bus.Publisher
+	if memory {
+		fmt.Println("Without Redis there is nothing to announce on, so the dashboard won't show this.")
+	} else {
 		rdb, err := openRedis(ctx, cfg.RedisAddr)
 		if err != nil {
 			return err
 		}
 		defer rdb.Close()
 		store = score.NewRedisStore(rdb, sc.History())
+		announce = bus.NewPublisher(ctx, rdb)
 	}
 
 	service := hype.NewServer(hype.NewScorer(sc, store))
 	clips := hype.NewClipSender(ctx, clipperpb.NewClipperServiceProtobufClient(cfg.ClipperURL, &http.Client{}))
 	service.OnSpike = clips.Send
+	if announce != nil {
+		service.OnReadings = announce.Readings
+	}
 	mux := http.NewServeMux()
 	handler := hypepb.NewHypeServiceServer(service)
 	mux.Handle(handler.PathPrefix(), http.MaxBytesHandler(handler, maxRequest))
@@ -115,24 +123,10 @@ func runService(ctx context.Context, cfg config.Config, sc score.Config, memory 
 	}
 }
 
-const (
-	maxRequest   = 32 << 20
-	redisTimeout = 800 * time.Millisecond
-)
-
-// quiet stops the Redis library printing over the scoreboard. Its errors are returned to us anyway.
-type quiet struct{}
-
-func (quiet) Printf(context.Context, string, ...any) {}
+const maxRequest = 32 << 20
 
 func openRedis(ctx context.Context, addr string) (*redis.Client, error) {
-	redis.SetLogger(quiet{})
-	rdb := redis.NewClient(&redis.Options{
-		Addr:                  addr,
-		DialTimeout:           redisTimeout,
-		ReadTimeout:           redisTimeout,
-		ContextTimeoutEnabled: true,
-	})
+	rdb := bus.Connect(addr)
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	if err := rdb.Ping(ctx).Err(); err != nil {

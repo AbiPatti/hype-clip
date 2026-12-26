@@ -528,6 +528,181 @@ func (x *Score) GetChatters() int32 {
 	return 0
 }
 
+// Readings is what hype announces on Redis after scoring a second, for anyone watching live.
+type Readings struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Readings      []*Reading             `protobuf:"bytes,1,rep,name=readings,proto3" json:"readings,omitempty"`
+	Threshold     float64                `protobuf:"fixed64,2,opt,name=threshold,proto3" json:"threshold,omitempty"` // the score that counts as hype
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Readings) Reset() {
+	*x = Readings{}
+	mi := &file_hype_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Readings) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Readings) ProtoMessage() {}
+
+func (x *Readings) ProtoReflect() protoreflect.Message {
+	mi := &file_hype_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Readings.ProtoReflect.Descriptor instead.
+func (*Readings) Descriptor() ([]byte, []int) {
+	return file_hype_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *Readings) GetReadings() []*Reading {
+	if x != nil {
+		return x.Readings
+	}
+	return nil
+}
+
+func (x *Readings) GetThreshold() float64 {
+	if x != nil {
+		return x.Threshold
+	}
+	return 0
+}
+
+// Reading is one channel at one second.
+type Reading struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Score         *Score                 `protobuf:"bytes,1,opt,name=score,proto3" json:"score,omitempty"`
+	Spike         bool                   `protobuf:"varint,2,opt,name=spike,proto3" json:"spike,omitempty"` // true only on the second a spike is declared
+	Words         []*Word                `protobuf:"bytes,3,rep,name=words,proto3" json:"words,omitempty"`  // most used first
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Reading) Reset() {
+	*x = Reading{}
+	mi := &file_hype_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Reading) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Reading) ProtoMessage() {}
+
+func (x *Reading) ProtoReflect() protoreflect.Message {
+	mi := &file_hype_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Reading.ProtoReflect.Descriptor instead.
+func (*Reading) Descriptor() ([]byte, []int) {
+	return file_hype_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *Reading) GetScore() *Score {
+	if x != nil {
+		return x.Score
+	}
+	return nil
+}
+
+func (x *Reading) GetSpike() bool {
+	if x != nil {
+		return x.Spike
+	}
+	return false
+}
+
+func (x *Reading) GetWords() []*Word {
+	if x != nil {
+		return x.Words
+	}
+	return nil
+}
+
+// Word is something several messages in the current window had in common.
+type Word struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Text          string                 `protobuf:"bytes,1,opt,name=text,proto3" json:"text,omitempty"`
+	Count         int32                  `protobuf:"varint,2,opt,name=count,proto3" json:"count,omitempty"`                   // messages containing it
+	EmoteId       string                 `protobuf:"bytes,3,opt,name=emote_id,json=emoteId,proto3" json:"emote_id,omitempty"` // empty for ordinary words; "7tv:", "bttv:" or "ffz:" prefix for third-party emotes
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Word) Reset() {
+	*x = Word{}
+	mi := &file_hype_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Word) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Word) ProtoMessage() {}
+
+func (x *Word) ProtoReflect() protoreflect.Message {
+	mi := &file_hype_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Word.ProtoReflect.Descriptor instead.
+func (*Word) Descriptor() ([]byte, []int) {
+	return file_hype_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *Word) GetText() string {
+	if x != nil {
+		return x.Text
+	}
+	return ""
+}
+
+func (x *Word) GetCount() int32 {
+	if x != nil {
+		return x.Count
+	}
+	return 0
+}
+
+func (x *Word) GetEmoteId() string {
+	if x != nil {
+		return x.EmoteId
+	}
+	return ""
+}
+
 var File_hype_proto protoreflect.FileDescriptor
 
 const file_hype_proto_rawDesc = "" +
@@ -574,7 +749,18 @@ const file_hype_proto_rawDesc = "" +
 	"\x06normal\x18\x06 \x01(\x01R\x06normal\x12\x1f\n" +
 	"\vemote_share\x18\a \x01(\x01R\n" +
 	"emoteShare\x12\x1a\n" +
-	"\bchatters\x18\b \x01(\x05R\bchatters2\xbf\x01\n" +
+	"\bchatters\x18\b \x01(\x05R\bchatters\"_\n" +
+	"\bReadings\x125\n" +
+	"\breadings\x18\x01 \x03(\v2\x19.hypeclip.hype.v1.ReadingR\breadings\x12\x1c\n" +
+	"\tthreshold\x18\x02 \x01(\x01R\tthreshold\"|\n" +
+	"\aReading\x12-\n" +
+	"\x05score\x18\x01 \x01(\v2\x17.hypeclip.hype.v1.ScoreR\x05score\x12\x14\n" +
+	"\x05spike\x18\x02 \x01(\bR\x05spike\x12,\n" +
+	"\x05words\x18\x03 \x03(\v2\x16.hypeclip.hype.v1.WordR\x05words\"K\n" +
+	"\x04Word\x12\x12\n" +
+	"\x04text\x18\x01 \x01(\tR\x04text\x12\x14\n" +
+	"\x05count\x18\x02 \x01(\x05R\x05count\x12\x19\n" +
+	"\bemote_id\x18\x03 \x01(\tR\aemoteId2\xbf\x01\n" +
 	"\vHypeService\x12Z\n" +
 	"\vIngestBatch\x12$.hypeclip.hype.v1.IngestBatchRequest\x1a%.hypeclip.hype.v1.IngestBatchResponse\x12T\n" +
 	"\tGetScores\x12\".hypeclip.hype.v1.GetScoresRequest\x1a#.hypeclip.hype.v1.GetScoresResponseB*Z(github.com/AbiPatti/hype-clip/rpc/hypepbb\x06proto3"
@@ -591,7 +777,7 @@ func file_hype_proto_rawDescGZIP() []byte {
 	return file_hype_proto_rawDescData
 }
 
-var file_hype_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
+var file_hype_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
 var file_hype_proto_goTypes = []any{
 	(*IngestBatchRequest)(nil),    // 0: hypeclip.hype.v1.IngestBatchRequest
 	(*Second)(nil),                // 1: hypeclip.hype.v1.Second
@@ -601,25 +787,31 @@ var file_hype_proto_goTypes = []any{
 	(*GetScoresRequest)(nil),      // 5: hypeclip.hype.v1.GetScoresRequest
 	(*GetScoresResponse)(nil),     // 6: hypeclip.hype.v1.GetScoresResponse
 	(*Score)(nil),                 // 7: hypeclip.hype.v1.Score
-	(*timestamppb.Timestamp)(nil), // 8: google.protobuf.Timestamp
+	(*Readings)(nil),              // 8: hypeclip.hype.v1.Readings
+	(*Reading)(nil),               // 9: hypeclip.hype.v1.Reading
+	(*Word)(nil),                  // 10: hypeclip.hype.v1.Word
+	(*timestamppb.Timestamp)(nil), // 11: google.protobuf.Timestamp
 }
 var file_hype_proto_depIdxs = []int32{
-	1, // 0: hypeclip.hype.v1.IngestBatchRequest.seconds:type_name -> hypeclip.hype.v1.Second
-	2, // 1: hypeclip.hype.v1.Second.messages:type_name -> hypeclip.hype.v1.ChatMessage
-	3, // 2: hypeclip.hype.v1.ChatMessage.emotes:type_name -> hypeclip.hype.v1.Emote
-	8, // 3: hypeclip.hype.v1.ChatMessage.sent_at:type_name -> google.protobuf.Timestamp
-	8, // 4: hypeclip.hype.v1.ChatMessage.received_at:type_name -> google.protobuf.Timestamp
-	7, // 5: hypeclip.hype.v1.GetScoresResponse.scores:type_name -> hypeclip.hype.v1.Score
-	8, // 6: hypeclip.hype.v1.Score.at:type_name -> google.protobuf.Timestamp
-	0, // 7: hypeclip.hype.v1.HypeService.IngestBatch:input_type -> hypeclip.hype.v1.IngestBatchRequest
-	5, // 8: hypeclip.hype.v1.HypeService.GetScores:input_type -> hypeclip.hype.v1.GetScoresRequest
-	4, // 9: hypeclip.hype.v1.HypeService.IngestBatch:output_type -> hypeclip.hype.v1.IngestBatchResponse
-	6, // 10: hypeclip.hype.v1.HypeService.GetScores:output_type -> hypeclip.hype.v1.GetScoresResponse
-	9, // [9:11] is the sub-list for method output_type
-	7, // [7:9] is the sub-list for method input_type
-	7, // [7:7] is the sub-list for extension type_name
-	7, // [7:7] is the sub-list for extension extendee
-	0, // [0:7] is the sub-list for field type_name
+	1,  // 0: hypeclip.hype.v1.IngestBatchRequest.seconds:type_name -> hypeclip.hype.v1.Second
+	2,  // 1: hypeclip.hype.v1.Second.messages:type_name -> hypeclip.hype.v1.ChatMessage
+	3,  // 2: hypeclip.hype.v1.ChatMessage.emotes:type_name -> hypeclip.hype.v1.Emote
+	11, // 3: hypeclip.hype.v1.ChatMessage.sent_at:type_name -> google.protobuf.Timestamp
+	11, // 4: hypeclip.hype.v1.ChatMessage.received_at:type_name -> google.protobuf.Timestamp
+	7,  // 5: hypeclip.hype.v1.GetScoresResponse.scores:type_name -> hypeclip.hype.v1.Score
+	11, // 6: hypeclip.hype.v1.Score.at:type_name -> google.protobuf.Timestamp
+	9,  // 7: hypeclip.hype.v1.Readings.readings:type_name -> hypeclip.hype.v1.Reading
+	7,  // 8: hypeclip.hype.v1.Reading.score:type_name -> hypeclip.hype.v1.Score
+	10, // 9: hypeclip.hype.v1.Reading.words:type_name -> hypeclip.hype.v1.Word
+	0,  // 10: hypeclip.hype.v1.HypeService.IngestBatch:input_type -> hypeclip.hype.v1.IngestBatchRequest
+	5,  // 11: hypeclip.hype.v1.HypeService.GetScores:input_type -> hypeclip.hype.v1.GetScoresRequest
+	4,  // 12: hypeclip.hype.v1.HypeService.IngestBatch:output_type -> hypeclip.hype.v1.IngestBatchResponse
+	6,  // 13: hypeclip.hype.v1.HypeService.GetScores:output_type -> hypeclip.hype.v1.GetScoresResponse
+	12, // [12:14] is the sub-list for method output_type
+	10, // [10:12] is the sub-list for method input_type
+	10, // [10:10] is the sub-list for extension type_name
+	10, // [10:10] is the sub-list for extension extendee
+	0,  // [0:10] is the sub-list for field type_name
 }
 
 func init() { file_hype_proto_init() }
@@ -633,7 +825,7 @@ func file_hype_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_hype_proto_rawDesc), len(file_hype_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   8,
+			NumMessages:   11,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

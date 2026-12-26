@@ -74,3 +74,15 @@ func TestSpikeCarriesItsTrigger(t *testing.T) {
 	}
 	t.Fatal("no spike")
 }
+
+func TestWordsLeaveOutNamesFillerAndOneOffs(t *testing.T) {
+	r := newRecent(5)
+	now := time.Now()
+	for _, text := range []string{"the @someone KEKW haha", "the @someone KEKW haha", "KEKW KEKW secret"} {
+		r.add(chat.Message{ChannelLogin: "xqc", Text: text, ReceivedAt: now, Emotes: []chat.Emote{{ID: "7tv:1", Name: "KEKW"}}})
+	}
+	got := r.words("xqc", now, 10)
+	if len(got) != 2 || got[0] != (Word{"KEKW", 3, "7tv:1"}) || got[1] != (Word{"haha", 2, ""}) {
+		t.Errorf("got %v", got)
+	}
+}

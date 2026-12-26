@@ -61,6 +61,8 @@ type Service struct {
 	Log     *slog.Logger
 	// MaxPerHour limits how many public clips a mistake can create.
 	MaxPerHour int
+	// OnChange, if set before Start, is called with every new state of a clip. It must not block.
+	OnChange func(*clipperpb.Clip)
 
 	ctx  context.Context // ends the background work
 	mu   sync.Mutex      // makes "is this moment new?" and saving it one step
@@ -109,10 +111,8 @@ func (s *Service) CreateClip(_ context.Context, r *clipperpb.CreateClipRequest) 
 	} else if reason := s.shouldSkip(c); reason != "" {
 		c.Status, c.Reason = Skipped, reason
 	}
-	if err := s.Journal.Save(c); err != nil {
-		// The moment is still in memory and being worked on, so refusing it here would be wrong.
-		s.Log.Error("can't write the clip to disk; it will be forgotten on restart", "id", c.ID, "err", err)
-	}
+	// If saving fails the moment is still in memory and being worked on, so refusing it would be wrong.
+	s.save(c)
 	if c.working() {
 		s.jobs.Go(func() { s.work(c) })
 	} else {
@@ -342,6 +342,9 @@ func (s *Service) ours(c Clip) ([]twitch.Clip, error) {
 func (s *Service) save(c Clip) {
 	if err := s.Journal.Save(c); err != nil {
 		s.Log.Error("can't write the clip to disk; it will be forgotten on restart", "id", c.ID, "err", err)
+	}
+	if s.OnChange != nil {
+		s.OnChange(c.toProto())
 	}
 }
 

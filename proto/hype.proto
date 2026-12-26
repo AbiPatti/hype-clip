@@ -68,3 +68,23 @@ message Score {
   double emote_share = 7;
   int32 chatters = 8;
 }
+
+// Readings is what hype announces on Redis after scoring a second, for anyone watching live.
+message Readings {
+  repeated Reading readings = 1;
+  double threshold = 2; // the score that counts as hype
+}
+
+// Reading is one channel at one second.
+message Reading {
+  Score score = 1;
+  bool spike = 2; // true only on the second a spike is declared
+  repeated Word words = 3; // most used first
+}
+
+// Word is something several messages in the current window had in common.
+message Word {
+  string text = 1;
+  int32 count = 2;     // messages containing it
+  string emote_id = 3; // empty for ordinary words; "7tv:", "bttv:" or "ffz:" prefix for third-party emotes
+}
