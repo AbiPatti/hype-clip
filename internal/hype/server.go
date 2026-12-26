@@ -25,6 +25,9 @@ const (
 
 // Server implements hypepb.HypeService.
 type Server struct {
+	// OnSpike, if set before serving, is called for each spike. It must not block.
+	OnSpike func(Spike)
+
 	mu     sync.Mutex // the scorer needs seconds one at a time, in order
 	scorer *Scorer
 
@@ -65,6 +68,11 @@ func (s *Server) IngestBatch(ctx context.Context, req *hypepb.IngestBatchRequest
 		if len(samples) > 0 {
 			resp.NewSeconds++
 			s.publish(samples, spikes)
+			for _, x := range spikes {
+				if s.OnSpike != nil {
+					s.OnSpike(x)
+				}
+			}
 		}
 	}
 	return resp, nil

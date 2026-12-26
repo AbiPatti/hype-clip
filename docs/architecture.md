@@ -2,13 +2,15 @@
 
 HypeClip watches Twitch chat, detects sudden bursts of activity and clips the moment that caused them.
 
-**Status:** live chat ingestion, recording and Redis-backed hype scoring work today. Clipping and the dashboard are in progress.
+**Status:** live chat ingestion, recording, Redis-backed hype scoring and automatic clipping work today. The dashboard is in progress.
 
 ```
 Twitch EventSub (WebSocket) ──► internal/twitch/eventsub ──► internal/live ──┬──► cmd/watch   (terminal)
 Twitch Helix (REST) ◄── lookups, subscriptions ──────────────────┘           ├──► cmd/record  (JSON Lines)
                                                                              └──► cmd/ingest ──Twirp──► cmd/hype ◄──► Redis
                                                                                                         (scores, spikes)
+                                                                                                              │ Twirp
+Twitch Helix (REST) ◄── create clip, check it exists ────────────────────────────────────────────────── cmd/clipper ──► data/clips.jsonl
 ```
 
 ## Ingestion
@@ -70,6 +72,26 @@ Live scoring keeps its state in Redis, so a restarted process resumes with its b
 - After an unwatched gap of up to a minute, scoring resumes once it has 5 fully watched seconds. After longer it warms up again.
 - Every key expires and nothing is persisted to disk: the data is only useful for minutes.
 - Known gap: a Twitch connection that dies silently is noticed after about 15 seconds, which are read as silence.
+
+## Clipping
+`cmd/hype` sends each spike to `cmd/clipper` in the background, so a slow or absent clipper never delays scoring. The
+contract is `proto/clipper.proto`. Twitch cuts and stores the video; HypeClip keeps a record of each moment.
+
+- Twitch only clips the live present: a clip ends about 5 seconds after the request and lasts at most 60 seconds. A normal clip
+  asks for 30 seconds. A late one asks for more, so it still reaches back to before the spike. After 40 seconds the
+  moment is recorded as missed.
+- The clipper writes a moment down before accepting it and continues unfinished ones after a restart.
+- A moment is identified by channel and spike time, so a repeated delivery never makes a second clip.
+- Creating a clip only starts it. The clipper polls until the clip can be looked up, for up to 60 seconds.
+- Timeouts and server errors are retried with backoff while the moment can still be captured. Rate limits wait for the reset time
+  Twitch gives. Other refusals (offline, clips restricted) are final.
+- Twitch has no idempotency key, so retrying after a timeout can create two clips. That is preferred over losing the moment.
+  Afterwards the clipper searches for clips its account made in that period: a copy is noted, and a clip whose reply was lost is adopted.
+- Spikes within 30 seconds of another clip are skipped, and `-max-per-hour` (30) limits clips across all channels.
+- Every step is timestamped, from the chat message to the clip being viewable.
+- Known gap: a spike is lost if hype stops before handing it to the clipper, since hype holds it in memory.
+
+Records are appended to `<data dir>/clips.jsonl`, one JSON object per change; the last line for an ID is its current state.
 
 ## Tuning
 The score settings are starting values that have not been tuned against labeled moments yet.

@@ -10,8 +10,12 @@ import (
 )
 
 func printSpike(s hype.Spike) {
+	top := ""
+	if s.TopWord != "" {
+		top = fmt.Sprintf("%q x%d", s.TopWord, s.TopCount)
+	}
 	fmt.Printf("\x1b[1;35m▲ SPIKE\x1b[0m %s  \x1b[1m%-16s\x1b[0m score %5.1f  %5.1f/s (normal %.1f)  %3d people  %3.0f%% emotes  %s\n",
-		s.At.Format("Jan 02 15:04:05"), s.Channel, s.Score, s.Rate, s.Normal, s.Chatters, s.EmoteShare*100, s.Top)
+		s.At.Format("Jan 02 15:04:05"), s.Channel, s.Score, s.Rate, s.Normal, s.Chatters, s.EmoteShare*100, top)
 }
 
 // scoreboard redraws one line per channel in place, below the spikes already printed.

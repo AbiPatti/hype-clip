@@ -22,6 +22,9 @@ type Config struct {
 	// HypeAddr is where the hype service listens; HypeURL is how other services reach it.
 	HypeAddr string
 	HypeURL  string
+	// ClipperAddr and ClipperURL are the same pair for the clipper.
+	ClipperAddr string
+	ClipperURL  string
 }
 
 func Load() (Config, error) {
@@ -39,6 +42,8 @@ func Load() (Config, error) {
 		RedisAddr:          getenv("REDIS_ADDR", "127.0.0.1:6379"),
 		HypeAddr:           getenv("HYPE_ADDR", "127.0.0.1:8090"),
 		HypeURL:            getenv("HYPE_URL", "http://127.0.0.1:8090"),
+		ClipperAddr:        getenv("CLIPPER_ADDR", "127.0.0.1:8091"),
+		ClipperURL:         getenv("CLIPPER_URL", "http://127.0.0.1:8091"),
 	}
 
 	return c, nil

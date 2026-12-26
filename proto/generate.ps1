@@ -26,8 +26,11 @@ try {
     go install github.com/twitchtv/twirp/protoc-gen-twirp@v8.1.3
     if ($LASTEXITCODE) { throw 'installing protoc-gen-twirp failed' }
     $env:PATH = "$env:GOBIN;$env:PATH"
-    & $protoc --proto_path=proto --go_out=. --go_opt=module=github.com/AbiPatti/hype-clip --twirp_out=. --twirp_opt=module=github.com/AbiPatti/hype-clip hype.proto
-    if ($LASTEXITCODE) { throw 'protoc failed' }
+    # Twirp's generator takes one Go package per run.
+    foreach ($file in 'hype.proto', 'clipper.proto') {
+        & $protoc --proto_path=proto --go_out=. --go_opt=module=github.com/AbiPatti/hype-clip --twirp_out=. --twirp_opt=module=github.com/AbiPatti/hype-clip $file
+        if ($LASTEXITCODE) { throw "protoc failed on $file" }
+    }
 }
 finally { Pop-Location }
 Write-Host 'rpc/ is up to date'

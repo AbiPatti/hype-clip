@@ -1,0 +1,68 @@
+syntax = "proto3";
+
+package hypeclip.clipper.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/AbiPatti/hype-clip/rpc/clipperpb";
+
+// ClipperService turns spikes into Twitch clips.
+service ClipperService {
+  // CreateClip accepts a moment and returns at once; Twitch is asked in the background. A moment is
+  // identified by its channel and spike time, so sending it again returns the existing clip.
+  rpc CreateClip(CreateClipRequest) returns (Clip);
+
+  // ListClips returns the newest moments first, whatever became of them.
+  rpc ListClips(ListClipsRequest) returns (ListClipsResponse);
+}
+
+message CreateClipRequest {
+  string channel_login = 1;
+  string channel_id = 2; // looked up from the login if empty
+  google.protobuf.Timestamp spike_at = 3;
+  double score = 4;
+  double rate = 5;   // messages per second during the spike
+  double normal = 6; // messages per second before it
+  int32 chatters = 7;
+  string top_word = 8;  // the word most people used, or empty
+  int32 top_count = 12; // messages containing it
+  // Where time went before the clipper was called, for measuring latency.
+  google.protobuf.Timestamp chat_sent_at = 9;      // Twitch's clock
+  google.protobuf.Timestamp chat_received_at = 10; // ingest's clock
+  google.protobuf.Timestamp detected_at = 11;      // hype's clock
+}
+
+message ListClipsRequest {
+  repeated string channels = 1; // empty means all
+  int32 limit = 2;              // default 50, at most 500
+}
+
+message ListClipsResponse {
+  repeated Clip clips = 1;
+}
+
+enum ClipStatus {
+  CLIP_STATUS_UNSPECIFIED = 0;
+  CLIP_STATUS_CREATING = 1;   // Twitch has not said yes yet
+  CLIP_STATUS_PROCESSING = 2; // Twitch gave an ID and is cutting the video
+  CLIP_STATUS_READY = 3;
+  CLIP_STATUS_MISSED = 4;  // the moment was already too old to capture
+  CLIP_STATUS_SKIPPED = 5; // we chose not to: it overlaps another clip, or the hourly cap was reached
+  CLIP_STATUS_REFUSED = 6; // Twitch said no
+  CLIP_STATUS_FAILED = 7;  // Twitch never answered, or never finished the clip
+}
+
+message Clip {
+  string id = 1; // ours: <channel>-<unix second of the spike>
+  CreateClipRequest moment = 2;
+  ClipStatus status = 3;
+  string reason = 4; // why there is no clip
+  string twitch_id = 5;
+  string url = 6;
+  string embed_url = 7;
+  string thumbnail_url = 8;
+  double duration = 9; // seconds
+  google.protobuf.Timestamp accepted_at = 10;
+  google.protobuf.Timestamp created_at = 11; // Twitch said yes
+  google.protobuf.Timestamp ready_at = 12;   // the clip could be looked up
+}

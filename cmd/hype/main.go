@@ -1,5 +1,5 @@
-// Command hype scores chat and reports spikes. It runs as a service fed by cmd/ingest, or scores
-// recordings and exits.
+// Command hype scores chat and reports spikes. It runs as a service fed by cmd/ingest and sends spikes to
+// cmd/clipper, or scores recordings and exits.
 //
 //	go run ./cmd/hype
 //	go run ./cmd/hype -recorded [-channels xqc]
@@ -27,6 +27,7 @@ import (
 	"github.com/AbiPatti/hype-clip/internal/live"
 	"github.com/AbiPatti/hype-clip/internal/record"
 	"github.com/AbiPatti/hype-clip/internal/score"
+	"github.com/AbiPatti/hype-clip/rpc/clipperpb"
 	"github.com/AbiPatti/hype-clip/rpc/hypepb"
 )
 
@@ -71,6 +72,8 @@ func runService(ctx context.Context, cfg config.Config, sc score.Config, memory 
 	}
 
 	service := hype.NewServer(hype.NewScorer(sc, store))
+	clips := hype.NewClipSender(ctx, clipperpb.NewClipperServiceProtobufClient(cfg.ClipperURL, &http.Client{}))
+	service.OnSpike = clips.Send
 	mux := http.NewServeMux()
 	handler := hypepb.NewHypeServiceServer(service)
 	mux.Handle(handler.PathPrefix(), http.MaxBytesHandler(handler, maxRequest))
@@ -96,6 +99,9 @@ func runService(ctx context.Context, cfg config.Config, sc score.Config, memory 
 			}
 			for _, s := range spikes {
 				printSpike(s)
+			}
+			for _, note := range clips.Notes() {
+				fmt.Println(note)
 			}
 			board.draw(service.Latest(), now)
 		case err := <-errc:

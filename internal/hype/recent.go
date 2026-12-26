@@ -1,7 +1,6 @@
 package hype
 
 import (
-	"fmt"
 	"strings"
 	"time"
 
@@ -26,8 +25,9 @@ func (r *recentChat) add(m chat.Message) {
 	r.msgs[m.ChannelLogin] = append(list, m)
 }
 
-// top returns the word used in the most messages, or "" if nothing was repeated much.
-func (r *recentChat) top(channel string, at time.Time) string {
+// top returns the word used in the most messages, or "" if nothing was repeated much, and
+// how many messages had it.
+func (r *recentChat) top(channel string, at time.Time) (word string, n int) {
 	counts := map[string]int{}
 	for _, m := range r.msgs[channel] {
 		if at.Sub(m.ReceivedAt) > r.window {
@@ -41,14 +41,24 @@ func (r *recentChat) top(channel string, at time.Time) string {
 			}
 		}
 	}
-	best, n := "", 2
+	best, most := "", 2
 	for w, c := range counts {
-		if c > n || c == n && best != "" && w < best {
-			best, n = w, c
+		if c > most || c == most && best != "" && w < best {
+			best, most = w, c
 		}
 	}
 	if best == "" {
-		return ""
+		return "", 0
 	}
-	return fmt.Sprintf("%q x%d", best, n)
+	return best, most
+}
+
+// firstSince returns the earliest remembered message received at or after a time.
+func (r *recentChat) firstSince(channel string, at time.Time) chat.Message {
+	for _, m := range r.msgs[channel] {
+		if !m.ReceivedAt.Before(at) {
+			return m
+		}
+	}
+	return chat.Message{}
 }

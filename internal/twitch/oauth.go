@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -156,6 +157,8 @@ func (o *OAuth) Validate(ctx context.Context, accessToken string) (*Validation, 
 type APIError struct {
 	Status  int
 	Message string
+	// RetryAt is when a rate-limited app may call again. Zero for other errors.
+	RetryAt time.Time
 }
 
 func (e *APIError) Error() string { return fmt.Sprintf("twitch: %d %s", e.Status, e.Message) }
@@ -169,5 +172,11 @@ func readAPIError(resp *http.Response) error {
 	if json.Unmarshal(raw, &body) == nil && body.Message != "" {
 		msg = body.Message
 	}
-	return &APIError{Status: resp.StatusCode, Message: msg}
+	apiErr := &APIError{Status: resp.StatusCode, Message: msg}
+	if resp.StatusCode == http.StatusTooManyRequests {
+		if sec, err := strconv.ParseInt(resp.Header.Get("Ratelimit-Reset"), 10, 64); err == nil {
+			apiErr.RetryAt = time.Unix(sec, 0)
+		}
+	}
+	return apiErr
 }

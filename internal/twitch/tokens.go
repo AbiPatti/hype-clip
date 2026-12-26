@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 )
@@ -56,6 +57,13 @@ func (s *TokenSource) Refresh(ctx context.Context) error {
 }
 
 func (s *TokenSource) refreshLocked(ctx context.Context) error {
+	// Several of our programs share this file, so another one may have refreshed already.
+	if saved, err := LoadToken(s.path); err == nil && saved.AccessToken != s.tok.AccessToken {
+		s.tok = *saved
+		if !s.tok.expiresWithin(refreshMargin) {
+			return nil
+		}
+	}
 	next, err := s.oauth.Refresh(ctx, s.tok.RefreshToken)
 	if err != nil {
 		return fmt.Errorf("refresh token: %w", err)
@@ -70,6 +78,13 @@ func (s *TokenSource) User() (id, login string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.tok.UserID, s.tok.Login
+}
+
+// HasScope reports whether the user granted a permission when logging in.
+func (s *TokenSource) HasScope(scope string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Contains(s.tok.Scopes, scope)
 }
 
 // KeepValid validates the token now and then every hour until ctx ends. It returns an error
@@ -134,7 +149,8 @@ func SaveToken(path string, t *Token) error {
 	}
 	// Write then rename: a crash mid-write must never leave a truncated token behind,
 	// since the refresh token inside can't be recovered without logging in again.
-	tmp := path + ".tmp"
+	// The process ID keeps two programs from writing the same temporary file.
+	tmp := fmt.Sprintf("%s.%d.tmp", path, os.Getpid())
 	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
 		return err
 	}

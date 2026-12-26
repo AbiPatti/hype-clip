@@ -26,10 +26,10 @@ type Source struct {
 	log      *slog.Logger
 }
 
-// Open loads the saved login and resolves the channel names, failing if any doesn't exist.
-func Open(ctx context.Context, cfg config.Config, logins []string, log *slog.Logger) (*Source, error) {
+// Login loads the login saved by cmd/auth.
+func Login(cfg config.Config) (*twitch.Helix, *twitch.TokenSource, error) {
 	if err := cfg.RequireTwitch(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	oauth := &twitch.OAuth{
 		ClientID:     cfg.TwitchClientID,
@@ -38,9 +38,17 @@ func Open(ctx context.Context, cfg config.Config, logins []string, log *slog.Log
 	}
 	tokens, err := twitch.NewTokenSource(oauth, cfg.TokenPath)
 	if err != nil {
+		return nil, nil, err
+	}
+	return &twitch.Helix{ClientID: cfg.TwitchClientID, Tokens: tokens}, tokens, nil
+}
+
+// Open loads the saved login and resolves the channel names, failing if any doesn't exist.
+func Open(ctx context.Context, cfg config.Config, logins []string, log *slog.Logger) (*Source, error) {
+	helix, tokens, err := Login(cfg)
+	if err != nil {
 		return nil, err
 	}
-	helix := &twitch.Helix{ClientID: cfg.TwitchClientID, Tokens: tokens}
 
 	users, err := helix.UsersByLogin(ctx, logins)
 	if err != nil {
