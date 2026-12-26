@@ -274,6 +274,7 @@ func (x *ListClipsRequest) GetLimit() int32 {
 type ListClipsResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Clips         []*Clip                `protobuf:"bytes,1,rep,name=clips,proto3" json:"clips,omitempty"`
+	DryRun        bool                   `protobuf:"varint,2,opt,name=dry_run,json=dryRun,proto3" json:"dry_run,omitempty"` // new moments are only pretended to be clipped
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -313,6 +314,13 @@ func (x *ListClipsResponse) GetClips() []*Clip {
 		return x.Clips
 	}
 	return nil
+}
+
+func (x *ListClipsResponse) GetDryRun() bool {
+	if x != nil {
+		return x.DryRun
+	}
+	return false
 }
 
 type Clip struct {
@@ -471,9 +479,10 @@ const file_clipper_proto_rawDesc = "" +
 	"detectedAt\"D\n" +
 	"\x10ListClipsRequest\x12\x1a\n" +
 	"\bchannels\x18\x01 \x03(\tR\bchannels\x12\x14\n" +
-	"\x05limit\x18\x02 \x01(\x05R\x05limit\"D\n" +
+	"\x05limit\x18\x02 \x01(\x05R\x05limit\"]\n" +
 	"\x11ListClipsResponse\x12/\n" +
-	"\x05clips\x18\x01 \x03(\v2\x19.hypeclip.clipper.v1.ClipR\x05clips\"\xe3\x03\n" +
+	"\x05clips\x18\x01 \x03(\v2\x19.hypeclip.clipper.v1.ClipR\x05clips\x12\x17\n" +
+	"\adry_run\x18\x02 \x01(\bR\x06dryRun\"\xe3\x03\n" +
 	"\x04Clip\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12>\n" +
 	"\x06moment\x18\x02 \x01(\v2&.hypeclip.clipper.v1.CreateClipRequestR\x06moment\x127\n" +

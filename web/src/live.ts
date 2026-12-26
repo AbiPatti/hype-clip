@@ -7,8 +7,16 @@ async function ask<T>(method: string, body: object = {}): Promise<T> {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   })
-  if (!res.ok) throw new Error(`${method}: ${res.status}`)
+  if (!res.ok) {
+    const problem = (await res.json().catch(() => null)) as { msg?: string } | null
+    throw new Error(problem?.msg ?? `${method} failed (${res.status})`)
+  }
   return res.json() as Promise<T>
+}
+
+/** Replaces the channels being listened to. An empty list stops. Rejects with a message fit to show. */
+export async function setChannels(channels: string[]): Promise<void> {
+  await ask('SetChannels', { channels })
 }
 
 // Events only cover what happens while we listen, so the current state is read whenever listening

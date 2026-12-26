@@ -127,7 +127,7 @@ func (s *Service) ListClips(_ context.Context, r *clipperpb.ListClipsRequest) (*
 		limit = defaultList
 	}
 	limit = min(limit, maxList)
-	resp := &clipperpb.ListClipsResponse{}
+	resp := &clipperpb.ListClipsResponse{DryRun: s.dryRun()}
 	for _, c := range s.Journal.All() {
 		if len(resp.Clips) == limit {
 			break
@@ -137,6 +137,11 @@ func (s *Service) ListClips(_ context.Context, r *clipperpb.ListClipsRequest) (*
 		}
 	}
 	return resp, nil
+}
+
+func (s *Service) dryRun() bool {
+	_, ok := s.Twitch.(*DryRun)
+	return ok
 }
 
 func (s *Service) shouldSkip(c Clip) string {

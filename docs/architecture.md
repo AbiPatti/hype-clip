@@ -2,7 +2,7 @@
 
 HypeClip watches Twitch chat, detects sudden bursts of activity and clips the moment that caused them.
 
-**Status:** live chat ingestion, recording, Redis-backed hype scoring and automatic clipping and the live dashboard work today.
+**Status:** live chat ingestion, recording, Redis-backed hype scoring, automatic clipping and the live dashboard work today.
 
 ```
 Twitch EventSub (WebSocket) ──► internal/twitch/eventsub ──► internal/live ──┬──► cmd/watch   (terminal)
@@ -24,6 +24,16 @@ cmd/clipper ──┘
 - When Twitch moves a session to another server, the old socket is read until the new one is ready, and for
   2 seconds after. Overlapping deliveries are removed by message ID.
 - Messages sent while fully disconnected are lost: EventSub does not replay them.
+
+### Choosing channels
+ingest serves `proto/ingest.proto` on localhost. The dashboard's channel picker calls the api, which passes the choice on.
+
+- `SetChannels` replaces the whole list, so repeating a request is harmless. An empty list stops listening.
+- Names are checked with Twitch and emotes loaded before the current stream is touched. A mistyped name changes nothing.
+- A change ends the connection and opens a new one, so a second or two of chat is missed on channels that stay. Those seconds
+  are marked unwatched, not silent.
+- If Twitch rejects the login, listening stops and the page shows why.
+- The choice is not saved by ingest. The browser remembers the last one and offers it again.
 
 ## Delivery to the hype service
 `cmd/ingest` and `cmd/hype` are separate processes. The contract is `proto/hype.proto`, served with Twirp.
@@ -107,14 +117,19 @@ Records are appended to `<data dir>/clips.jsonl`, one JSON object per change; th
   started listening, and the api tells open pages to read it again whenever it rejoins Redis or the clipper comes back.
 - A clip's state only moves forward in the page, so a list read just before a live event can't undo it.
 - A browser that falls 512 events behind is disconnected. It reconnects and catches up from the current state.
-- The api checks hype, Redis and the clipper every 2 seconds, and the page shows which parts are running.
+- The api checks ingest, hype, Redis and the clipper every 2 seconds, and the page shows which parts are running.
 - The api keeps the last 5 minutes of readings per channel in memory. After a restart the chart refills from live data.
-- The page and the api share one origin, so there is no CORS configuration.
+- The page and the api share one origin, so there is no CORS configuration, and other websites can't change channels through a visitor's browser.
+- There is no login. Anyone who can reach the api can change channels, so it listens on localhost only.
 - Usernames never leave the hype service. The page only shows words and emotes that at least two messages had in common.
 - Animations follow the system's reduced-motion setting, with a button to turn them on.
 
 `cmd/api -replay <day>` runs recorded chat through the same scoring and clipping code at its original pace, inside one process. Twitch
 isn't asked for clips, and the page labels those moments as practice runs.
+
+## Running it
+`cmd/up` builds the services and runs them as separate processes. If one stops, it stops the rest and says which one failed,
+so the system is never left half running. It starts the clipper in practice mode unless given `-clips`.
 
 ## Tuning
 The score settings are starting values that have not been tuned against labeled moments yet.

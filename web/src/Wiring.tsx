@@ -29,15 +29,15 @@ export function Wiring({ state }: { state: State }) {
   const s = state.status
   const replay = !!s?.replay
   const rate = state.channels.reduce((sum, c) => sum + (last(c.points)?.rate ?? 0), 0)
-  const flowing = !!s?.ingest
+  const flowing = !!s?.watching.length && state.channels.length > 0
   const spikes = Object.keys(state.arrived).length
   const made = Object.keys(state.shown).length
   const parts: Part[] = [
     { x: 0, y: 8, w: 190, name: replay ? 'Recorded chat' : 'Twitch chat', job: flowing ? `${rate.toFixed(0)} messages a second` : 'silent', up: true, outside: true },
-    { x: 290, y: 8, w: 190, name: 'ingest', job: 'collects every message', up: flowing },
-    { x: 580, y: 8, w: 210, name: 'hype', job: `scores ${state.channels.length} chats every second`, up: !!s?.hype },
-    { x: 890, y: 8, w: 190, name: 'clipper', job: 'asks for the clip', up: !!s?.clipper },
-    { x: 1180, y: 8, w: 180, name: 'Twitch', job: replay ? 'not asked in a replay' : 'cuts the video', up: true, outside: true },
+    { x: 290, y: 8, w: 190, name: 'ingest', job: flowing ? 'collects every message' : 'waiting for channels', up: !!s?.ingest },
+    { x: 580, y: 8, w: 210, name: 'hype', job: flowing ? `scores ${state.channels.length} ${state.channels.length === 1 ? 'chat' : 'chats'} every second` : 'nothing to score yet', up: !!s?.hype },
+    { x: 890, y: 8, w: 190, name: 'clipper', job: s?.practice ? 'practice, no real clips' : 'asks for the clip', up: !!s?.clipper },
+    { x: 1180, y: 8, w: 180, name: 'Twitch', job: replay ? 'not asked in a replay' : s?.practice ? 'not asked in practice' : 'cuts the video', up: true, outside: true },
     { x: 580, y: 112, w: 210, name: 'Redis', job: replay ? 'not needed in a replay' : 'remembers what normal is', up: replay || !!s?.redis, outside: replay },
     { x: 890, y: 112, w: 190, name: 'api', job: 'pushes updates out', up: state.connected },
     { x: 1180, y: 112, w: 180, name: 'This page', job: `${state.beats.toLocaleString()} updates so far`, up: true, outside: true },
@@ -74,7 +74,7 @@ export function Wiring({ state }: { state: State }) {
           )}
           {made > 0 &&
             !replay &&
-            (['clip', 'clipNews'] as const).map((k) => (
+            (s?.practice ? (['clipNews'] as const) : (['clip', 'clipNews'] as const)).map((k) => (
               <circle key={`${k}${made}`} r="6" className="pulse hot" style={{ offsetPath: `path("${wires[k].d}")`, animationDelay: '300ms' }} />
             ))}
           {parts.map((p) => (

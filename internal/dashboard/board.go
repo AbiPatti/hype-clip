@@ -1,6 +1,7 @@
 package dashboard
 
 import (
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -15,8 +16,6 @@ const (
 	keep = 300
 	// forget is how long after its last reading a channel is still listed.
 	forget = 10 * time.Minute
-	// fresh is how recent a reading must be to show that chat is flowing.
-	fresh = 5 * time.Second
 )
 
 // board remembers recent readings, so a page doesn't open on an empty chart. Safe for concurrent use.
@@ -66,15 +65,13 @@ func (b *board) snapshot(now time.Time) *dashboardpb.GetChannelsResponse {
 	return out
 }
 
-func (b *board) flowing(now time.Time) bool {
+// only forgets every channel not listed, and reports whether there were any.
+func (b *board) only(names []string) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	for _, past := range b.channels {
-		if now.Sub(past[len(past)-1].Score.At.AsTime()) < fresh {
-			return true
-		}
-	}
-	return false
+	before := len(b.channels)
+	maps.DeleteFunc(b.channels, func(name string, _ []*hypepb.Reading) bool { return !slices.Contains(names, name) })
+	return len(b.channels) < before
 }
 
 func (b *board) reset() {

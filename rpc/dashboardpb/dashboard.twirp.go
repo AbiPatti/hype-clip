@@ -17,6 +17,7 @@ import twirp "github.com/twitchtv/twirp"
 import ctxsetters "github.com/twitchtv/twirp/ctxsetters"
 
 import hypeclip_clipper_v1 "github.com/AbiPatti/hype-clip/rpc/clipperpb"
+import hypeclip_ingest_v1 "github.com/AbiPatti/hype-clip/rpc/ingestpb"
 
 import bytes "bytes"
 import errors "errors"
@@ -42,6 +43,9 @@ type DashboardService interface {
 	// ListClips passes the question on to the clipper, which owns the records.
 	ListClips(context.Context, *hypeclip_clipper_v1.ListClipsRequest) (*hypeclip_clipper_v1.ListClipsResponse, error)
 
+	// SetChannels passes the choice on to ingest. An empty list stops listening.
+	SetChannels(context.Context, *hypeclip_ingest_v1.SetChannelsRequest) (*hypeclip_ingest_v1.Watching, error)
+
 	// GetStatus says which parts of the system are working.
 	GetStatus(context.Context, *GetStatusRequest) (*Status, error)
 }
@@ -52,7 +56,7 @@ type DashboardService interface {
 
 type dashboardServiceProtobufClient struct {
 	client      HTTPClient
-	urls        [3]string
+	urls        [4]string
 	interceptor twirp.Interceptor
 	opts        twirp.ClientOptions
 }
@@ -80,9 +84,10 @@ func NewDashboardServiceProtobufClient(baseURL string, client HTTPClient, opts .
 	// Build method URLs: <baseURL>[<prefix>]/<package>.<Service>/<Method>
 	serviceURL := sanitizeBaseURL(baseURL)
 	serviceURL += baseServicePath(pathPrefix, "hypeclip.dashboard.v1", "DashboardService")
-	urls := [3]string{
+	urls := [4]string{
 		serviceURL + "GetChannels",
 		serviceURL + "ListClips",
+		serviceURL + "SetChannels",
 		serviceURL + "GetStatus",
 	}
 
@@ -186,6 +191,52 @@ func (c *dashboardServiceProtobufClient) callListClips(ctx context.Context, in *
 	return out, nil
 }
 
+func (c *dashboardServiceProtobufClient) SetChannels(ctx context.Context, in *hypeclip_ingest_v1.SetChannelsRequest) (*hypeclip_ingest_v1.Watching, error) {
+	ctx = ctxsetters.WithPackageName(ctx, "hypeclip.dashboard.v1")
+	ctx = ctxsetters.WithServiceName(ctx, "DashboardService")
+	ctx = ctxsetters.WithMethodName(ctx, "SetChannels")
+	caller := c.callSetChannels
+	if c.interceptor != nil {
+		caller = func(ctx context.Context, req *hypeclip_ingest_v1.SetChannelsRequest) (*hypeclip_ingest_v1.Watching, error) {
+			resp, err := c.interceptor(
+				func(ctx context.Context, req interface{}) (interface{}, error) {
+					typedReq, ok := req.(*hypeclip_ingest_v1.SetChannelsRequest)
+					if !ok {
+						return nil, twirp.InternalError("failed type assertion req.(*hypeclip_ingest_v1.SetChannelsRequest) when calling interceptor")
+					}
+					return c.callSetChannels(ctx, typedReq)
+				},
+			)(ctx, req)
+			if resp != nil {
+				typedResp, ok := resp.(*hypeclip_ingest_v1.Watching)
+				if !ok {
+					return nil, twirp.InternalError("failed type assertion resp.(*hypeclip_ingest_v1.Watching) when calling interceptor")
+				}
+				return typedResp, err
+			}
+			return nil, err
+		}
+	}
+	return caller(ctx, in)
+}
+
+func (c *dashboardServiceProtobufClient) callSetChannels(ctx context.Context, in *hypeclip_ingest_v1.SetChannelsRequest) (*hypeclip_ingest_v1.Watching, error) {
+	out := new(hypeclip_ingest_v1.Watching)
+	ctx, err := doProtobufRequest(ctx, c.client, c.opts.Hooks, c.urls[2], in, out)
+	if err != nil {
+		twerr, ok := err.(twirp.Error)
+		if !ok {
+			twerr = twirp.InternalErrorWith(err)
+		}
+		callClientError(ctx, c.opts.Hooks, twerr)
+		return nil, err
+	}
+
+	callClientResponseReceived(ctx, c.opts.Hooks)
+
+	return out, nil
+}
+
 func (c *dashboardServiceProtobufClient) GetStatus(ctx context.Context, in *GetStatusRequest) (*Status, error) {
 	ctx = ctxsetters.WithPackageName(ctx, "hypeclip.dashboard.v1")
 	ctx = ctxsetters.WithServiceName(ctx, "DashboardService")
@@ -217,7 +268,7 @@ func (c *dashboardServiceProtobufClient) GetStatus(ctx context.Context, in *GetS
 
 func (c *dashboardServiceProtobufClient) callGetStatus(ctx context.Context, in *GetStatusRequest) (*Status, error) {
 	out := new(Status)
-	ctx, err := doProtobufRequest(ctx, c.client, c.opts.Hooks, c.urls[2], in, out)
+	ctx, err := doProtobufRequest(ctx, c.client, c.opts.Hooks, c.urls[3], in, out)
 	if err != nil {
 		twerr, ok := err.(twirp.Error)
 		if !ok {
@@ -238,7 +289,7 @@ func (c *dashboardServiceProtobufClient) callGetStatus(ctx context.Context, in *
 
 type dashboardServiceJSONClient struct {
 	client      HTTPClient
-	urls        [3]string
+	urls        [4]string
 	interceptor twirp.Interceptor
 	opts        twirp.ClientOptions
 }
@@ -266,9 +317,10 @@ func NewDashboardServiceJSONClient(baseURL string, client HTTPClient, opts ...tw
 	// Build method URLs: <baseURL>[<prefix>]/<package>.<Service>/<Method>
 	serviceURL := sanitizeBaseURL(baseURL)
 	serviceURL += baseServicePath(pathPrefix, "hypeclip.dashboard.v1", "DashboardService")
-	urls := [3]string{
+	urls := [4]string{
 		serviceURL + "GetChannels",
 		serviceURL + "ListClips",
+		serviceURL + "SetChannels",
 		serviceURL + "GetStatus",
 	}
 
@@ -372,6 +424,52 @@ func (c *dashboardServiceJSONClient) callListClips(ctx context.Context, in *hype
 	return out, nil
 }
 
+func (c *dashboardServiceJSONClient) SetChannels(ctx context.Context, in *hypeclip_ingest_v1.SetChannelsRequest) (*hypeclip_ingest_v1.Watching, error) {
+	ctx = ctxsetters.WithPackageName(ctx, "hypeclip.dashboard.v1")
+	ctx = ctxsetters.WithServiceName(ctx, "DashboardService")
+	ctx = ctxsetters.WithMethodName(ctx, "SetChannels")
+	caller := c.callSetChannels
+	if c.interceptor != nil {
+		caller = func(ctx context.Context, req *hypeclip_ingest_v1.SetChannelsRequest) (*hypeclip_ingest_v1.Watching, error) {
+			resp, err := c.interceptor(
+				func(ctx context.Context, req interface{}) (interface{}, error) {
+					typedReq, ok := req.(*hypeclip_ingest_v1.SetChannelsRequest)
+					if !ok {
+						return nil, twirp.InternalError("failed type assertion req.(*hypeclip_ingest_v1.SetChannelsRequest) when calling interceptor")
+					}
+					return c.callSetChannels(ctx, typedReq)
+				},
+			)(ctx, req)
+			if resp != nil {
+				typedResp, ok := resp.(*hypeclip_ingest_v1.Watching)
+				if !ok {
+					return nil, twirp.InternalError("failed type assertion resp.(*hypeclip_ingest_v1.Watching) when calling interceptor")
+				}
+				return typedResp, err
+			}
+			return nil, err
+		}
+	}
+	return caller(ctx, in)
+}
+
+func (c *dashboardServiceJSONClient) callSetChannels(ctx context.Context, in *hypeclip_ingest_v1.SetChannelsRequest) (*hypeclip_ingest_v1.Watching, error) {
+	out := new(hypeclip_ingest_v1.Watching)
+	ctx, err := doJSONRequest(ctx, c.client, c.opts.Hooks, c.urls[2], in, out)
+	if err != nil {
+		twerr, ok := err.(twirp.Error)
+		if !ok {
+			twerr = twirp.InternalErrorWith(err)
+		}
+		callClientError(ctx, c.opts.Hooks, twerr)
+		return nil, err
+	}
+
+	callClientResponseReceived(ctx, c.opts.Hooks)
+
+	return out, nil
+}
+
 func (c *dashboardServiceJSONClient) GetStatus(ctx context.Context, in *GetStatusRequest) (*Status, error) {
 	ctx = ctxsetters.WithPackageName(ctx, "hypeclip.dashboard.v1")
 	ctx = ctxsetters.WithServiceName(ctx, "DashboardService")
@@ -403,7 +501,7 @@ func (c *dashboardServiceJSONClient) GetStatus(ctx context.Context, in *GetStatu
 
 func (c *dashboardServiceJSONClient) callGetStatus(ctx context.Context, in *GetStatusRequest) (*Status, error) {
 	out := new(Status)
-	ctx, err := doJSONRequest(ctx, c.client, c.opts.Hooks, c.urls[2], in, out)
+	ctx, err := doJSONRequest(ctx, c.client, c.opts.Hooks, c.urls[3], in, out)
 	if err != nil {
 		twerr, ok := err.(twirp.Error)
 		if !ok {
@@ -520,6 +618,9 @@ func (s *dashboardServiceServer) ServeHTTP(resp http.ResponseWriter, req *http.R
 		return
 	case "ListClips":
 		s.serveListClips(ctx, resp, req)
+		return
+	case "SetChannels":
+		s.serveSetChannels(ctx, resp, req)
 		return
 	case "GetStatus":
 		s.serveGetStatus(ctx, resp, req)
@@ -868,6 +969,186 @@ func (s *dashboardServiceServer) serveListClipsProtobuf(ctx context.Context, res
 	}
 	if respContent == nil {
 		s.writeError(ctx, resp, twirp.InternalError("received a nil *hypeclip_clipper_v1.ListClipsResponse and nil error while calling ListClips. nil responses are not supported"))
+		return
+	}
+
+	ctx = callResponsePrepared(ctx, s.hooks)
+
+	respBytes, err := proto.Marshal(respContent)
+	if err != nil {
+		s.writeError(ctx, resp, wrapInternal(err, "failed to marshal proto response"))
+		return
+	}
+
+	ctx = ctxsetters.WithStatusCode(ctx, http.StatusOK)
+	resp.Header().Set("Content-Type", "application/protobuf")
+	resp.Header().Set("Content-Length", strconv.Itoa(len(respBytes)))
+	resp.WriteHeader(http.StatusOK)
+	if n, err := resp.Write(respBytes); err != nil {
+		msg := fmt.Sprintf("failed to write response, %d of %d bytes written: %s", n, len(respBytes), err.Error())
+		twerr := twirp.NewError(twirp.Unknown, msg)
+		ctx = callError(ctx, s.hooks, twerr)
+	}
+	callResponseSent(ctx, s.hooks)
+}
+
+func (s *dashboardServiceServer) serveSetChannels(ctx context.Context, resp http.ResponseWriter, req *http.Request) {
+	header := req.Header.Get("Content-Type")
+	i := strings.Index(header, ";")
+	if i == -1 {
+		i = len(header)
+	}
+	switch strings.TrimSpace(strings.ToLower(header[:i])) {
+	case "application/json":
+		s.serveSetChannelsJSON(ctx, resp, req)
+	case "application/protobuf":
+		s.serveSetChannelsProtobuf(ctx, resp, req)
+	default:
+		msg := fmt.Sprintf("unexpected Content-Type: %q", req.Header.Get("Content-Type"))
+		twerr := badRouteError(msg, req.Method, req.URL.Path)
+		s.writeError(ctx, resp, twerr)
+	}
+}
+
+func (s *dashboardServiceServer) serveSetChannelsJSON(ctx context.Context, resp http.ResponseWriter, req *http.Request) {
+	var err error
+	ctx = ctxsetters.WithMethodName(ctx, "SetChannels")
+	ctx, err = callRequestRouted(ctx, s.hooks)
+	if err != nil {
+		s.writeError(ctx, resp, err)
+		return
+	}
+
+	d := json.NewDecoder(req.Body)
+	rawReqBody := json.RawMessage{}
+	if err := d.Decode(&rawReqBody); err != nil {
+		s.handleRequestBodyError(ctx, resp, "the json request could not be decoded", err)
+		return
+	}
+	reqContent := new(hypeclip_ingest_v1.SetChannelsRequest)
+	unmarshaler := protojson.UnmarshalOptions{DiscardUnknown: true}
+	if err = unmarshaler.Unmarshal(rawReqBody, reqContent); err != nil {
+		s.handleRequestBodyError(ctx, resp, "the json request could not be decoded", err)
+		return
+	}
+
+	handler := s.DashboardService.SetChannels
+	if s.interceptor != nil {
+		handler = func(ctx context.Context, req *hypeclip_ingest_v1.SetChannelsRequest) (*hypeclip_ingest_v1.Watching, error) {
+			resp, err := s.interceptor(
+				func(ctx context.Context, req interface{}) (interface{}, error) {
+					typedReq, ok := req.(*hypeclip_ingest_v1.SetChannelsRequest)
+					if !ok {
+						return nil, twirp.InternalError("failed type assertion req.(*hypeclip_ingest_v1.SetChannelsRequest) when calling interceptor")
+					}
+					return s.DashboardService.SetChannels(ctx, typedReq)
+				},
+			)(ctx, req)
+			if resp != nil {
+				typedResp, ok := resp.(*hypeclip_ingest_v1.Watching)
+				if !ok {
+					return nil, twirp.InternalError("failed type assertion resp.(*hypeclip_ingest_v1.Watching) when calling interceptor")
+				}
+				return typedResp, err
+			}
+			return nil, err
+		}
+	}
+
+	// Call service method
+	var respContent *hypeclip_ingest_v1.Watching
+	func() {
+		defer ensurePanicResponses(ctx, resp, s.hooks)
+		respContent, err = handler(ctx, reqContent)
+	}()
+
+	if err != nil {
+		s.writeError(ctx, resp, err)
+		return
+	}
+	if respContent == nil {
+		s.writeError(ctx, resp, twirp.InternalError("received a nil *hypeclip_ingest_v1.Watching and nil error while calling SetChannels. nil responses are not supported"))
+		return
+	}
+
+	ctx = callResponsePrepared(ctx, s.hooks)
+
+	marshaler := &protojson.MarshalOptions{UseProtoNames: !s.jsonCamelCase, EmitUnpopulated: !s.jsonSkipDefaults}
+	respBytes, err := marshaler.Marshal(respContent)
+	if err != nil {
+		s.writeError(ctx, resp, wrapInternal(err, "failed to marshal json response"))
+		return
+	}
+
+	ctx = ctxsetters.WithStatusCode(ctx, http.StatusOK)
+	resp.Header().Set("Content-Type", "application/json")
+	resp.Header().Set("Content-Length", strconv.Itoa(len(respBytes)))
+	resp.WriteHeader(http.StatusOK)
+
+	if n, err := resp.Write(respBytes); err != nil {
+		msg := fmt.Sprintf("failed to write response, %d of %d bytes written: %s", n, len(respBytes), err.Error())
+		twerr := twirp.NewError(twirp.Unknown, msg)
+		ctx = callError(ctx, s.hooks, twerr)
+	}
+	callResponseSent(ctx, s.hooks)
+}
+
+func (s *dashboardServiceServer) serveSetChannelsProtobuf(ctx context.Context, resp http.ResponseWriter, req *http.Request) {
+	var err error
+	ctx = ctxsetters.WithMethodName(ctx, "SetChannels")
+	ctx, err = callRequestRouted(ctx, s.hooks)
+	if err != nil {
+		s.writeError(ctx, resp, err)
+		return
+	}
+
+	buf, err := io.ReadAll(req.Body)
+	if err != nil {
+		s.handleRequestBodyError(ctx, resp, "failed to read request body", err)
+		return
+	}
+	reqContent := new(hypeclip_ingest_v1.SetChannelsRequest)
+	if err = proto.Unmarshal(buf, reqContent); err != nil {
+		s.writeError(ctx, resp, malformedRequestError("the protobuf request could not be decoded"))
+		return
+	}
+
+	handler := s.DashboardService.SetChannels
+	if s.interceptor != nil {
+		handler = func(ctx context.Context, req *hypeclip_ingest_v1.SetChannelsRequest) (*hypeclip_ingest_v1.Watching, error) {
+			resp, err := s.interceptor(
+				func(ctx context.Context, req interface{}) (interface{}, error) {
+					typedReq, ok := req.(*hypeclip_ingest_v1.SetChannelsRequest)
+					if !ok {
+						return nil, twirp.InternalError("failed type assertion req.(*hypeclip_ingest_v1.SetChannelsRequest) when calling interceptor")
+					}
+					return s.DashboardService.SetChannels(ctx, typedReq)
+				},
+			)(ctx, req)
+			if resp != nil {
+				typedResp, ok := resp.(*hypeclip_ingest_v1.Watching)
+				if !ok {
+					return nil, twirp.InternalError("failed type assertion resp.(*hypeclip_ingest_v1.Watching) when calling interceptor")
+				}
+				return typedResp, err
+			}
+			return nil, err
+		}
+	}
+
+	// Call service method
+	var respContent *hypeclip_ingest_v1.Watching
+	func() {
+		defer ensurePanicResponses(ctx, resp, s.hooks)
+		respContent, err = handler(ctx, reqContent)
+	}()
+
+	if err != nil {
+		s.writeError(ctx, resp, err)
+		return
+	}
+	if respContent == nil {
+		s.writeError(ctx, resp, twirp.InternalError("received a nil *hypeclip_ingest_v1.Watching and nil error while calling SetChannels. nil responses are not supported"))
 		return
 	}
 
@@ -1652,30 +1933,34 @@ func callClientError(ctx context.Context, h *twirp.ClientHooks, err twirp.Error)
 }
 
 var twirpFileDescriptor0 = []byte{
-	// 393 bytes of a gzipped FileDescriptorProto
-	0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0xff, 0x8c, 0x52, 0xc1, 0x8e, 0xd3, 0x30,
-	0x10, 0x55, 0xba, 0xbb, 0x6d, 0x33, 0x2b, 0xc4, 0xca, 0x2c, 0xc8, 0x44, 0x80, 0xaa, 0x48, 0x40,
-	0x41, 0xda, 0x44, 0xdd, 0xbd, 0x71, 0x83, 0x45, 0xda, 0x0b, 0x07, 0xe4, 0xde, 0x7a, 0x73, 0x92,
-	0x51, 0x63, 0x29, 0x8d, 0x8d, 0xed, 0x46, 0xaa, 0xc4, 0x0f, 0xf1, 0x97, 0x28, 0x8e, 0x93, 0x50,
-	0x41, 0xc5, 0xde, 0x3c, 0xcf, 0xef, 0xcd, 0xf3, 0xbc, 0x31, 0x3c, 0x2d, 0xb8, 0x29, 0x33, 0xc9,
-	0x75, 0x91, 0x28, 0x2d, 0xad, 0x24, 0xcf, 0xcb, 0x83, 0xc2, 0xbc, 0x12, 0x2a, 0x19, 0x6f, 0x9a,
-	0x55, 0xf4, 0xa4, 0x85, 0x14, 0xea, 0x8e, 0x15, 0x41, 0xcb, 0xea, 0xce, 0xf1, 0x35, 0x90, 0x07,
-	0xb4, 0xf7, 0x25, 0xaf, 0x6b, 0xac, 0x0c, 0xc3, 0x1f, 0x7b, 0x34, 0x36, 0x96, 0xf0, 0xec, 0x08,
-	0x35, 0x4a, 0xd6, 0x06, 0xc9, 0x27, 0x98, 0xe7, 0x1e, 0xa3, 0xc1, 0xe2, 0x6c, 0x79, 0x79, 0xfb,
-	0x26, 0xf9, 0xa7, 0x63, 0xe2, 0xa5, 0x6c, 0xe0, 0x93, 0x57, 0x10, 0xda, 0x52, 0xa3, 0x29, 0x65,
-	0x55, 0xd0, 0xc9, 0x22, 0x58, 0x06, 0x6c, 0x04, 0x62, 0x06, 0x33, 0x2f, 0x21, 0x04, 0xce, 0x6b,
-	0xbe, 0x43, 0x1a, 0x2c, 0x82, 0x65, 0xc8, 0xdc, 0x99, 0xdc, 0xc1, 0xac, 0x14, 0xc6, 0x4a, 0x7d,
-	0xa0, 0x13, 0xe7, 0xfb, 0x72, 0xf4, 0x75, 0xc3, 0x34, 0xab, 0x84, 0x21, 0x2f, 0x44, 0xbd, 0x65,
-	0x3d, 0x33, 0x26, 0x70, 0xf5, 0x80, 0x76, 0x6d, 0xb9, 0xdd, 0x0f, 0x83, 0xfd, 0x84, 0x69, 0x07,
-	0x90, 0x17, 0x30, 0x15, 0xf5, 0x16, 0x8d, 0x75, 0x46, 0x73, 0xe6, 0xab, 0xd6, 0xbe, 0xed, 0xe8,
-	0x9e, 0x38, 0x67, 0xee, 0x4c, 0xae, 0xe1, 0x42, 0x63, 0x21, 0x0c, 0x3d, 0x73, 0x60, 0x57, 0x10,
-	0x0a, 0x33, 0x9f, 0x2b, 0x3d, 0x77, 0x78, 0x5f, 0xb6, 0xbd, 0x35, 0xaa, 0x8a, 0x1f, 0xe8, 0x85,
-	0x1b, 0xc2, 0x57, 0xb7, 0xbf, 0x26, 0x70, 0xf5, 0xb5, 0x8f, 0x69, 0x8d, 0xba, 0x11, 0x39, 0x92,
-	0x02, 0x2e, 0xff, 0xc8, 0x9a, 0x7c, 0x38, 0x91, 0xe8, 0xdf, 0x5b, 0x8a, 0x3e, 0x3e, 0x86, 0xea,
-	0x57, 0xb7, 0x81, 0xf0, 0x9b, 0x30, 0xf6, 0xbe, 0x12, 0xca, 0x90, 0xb7, 0xa3, 0xb0, 0xff, 0x19,
-	0xcd, 0x2a, 0x19, 0xee, 0xfb, 0xfe, 0xef, 0xfe, 0x47, 0xf3, 0xbd, 0xd7, 0x10, 0x0e, 0x41, 0x93,
-	0xf7, 0xa7, 0x1f, 0x75, 0xb4, 0x8a, 0xe8, 0xf5, 0x09, 0x62, 0xc7, 0xfa, 0x92, 0x6e, 0x6e, 0xb6,
-	0xc2, 0x96, 0xfb, 0x2c, 0xc9, 0xe5, 0x2e, 0xfd, 0x9c, 0x89, 0xef, 0xdc, 0x5a, 0x91, 0xb6, 0x9a,
-	0x9b, 0x56, 0x94, 0x6a, 0x95, 0xa7, 0x83, 0x50, 0x65, 0xd9, 0xd4, 0x7d, 0xe8, 0xbb, 0xdf, 0x03,
-	0x00, 0x7c, 0xd1, 0xc7, 0x44, 0x15, 0x03, 0x00, 0x00,
+	// 459 bytes of a gzipped FileDescriptorProto
+	0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0xff, 0x8c, 0x53, 0x41, 0x6f, 0xd3, 0x30,
+	0x14, 0x56, 0xda, 0xad, 0x6d, 0x5e, 0x41, 0x4c, 0x66, 0x20, 0x13, 0x0d, 0x54, 0x55, 0x02, 0x0a,
+	0xd2, 0x12, 0x75, 0xbb, 0x71, 0x83, 0x21, 0xed, 0xc2, 0x01, 0x39, 0x07, 0xa4, 0xdd, 0x9c, 0xe4,
+	0xa9, 0xb1, 0x94, 0x26, 0xc6, 0x76, 0x8b, 0xfa, 0x27, 0xf9, 0x49, 0x08, 0xd9, 0x71, 0xd2, 0x4e,
+	0x5b, 0x05, 0x37, 0x7f, 0x5f, 0xbe, 0xef, 0x7d, 0x7e, 0xcf, 0x2f, 0xf0, 0xac, 0xe0, 0xba, 0xcc,
+	0x1a, 0xae, 0x8a, 0x58, 0xaa, 0xc6, 0x34, 0xe4, 0x45, 0xb9, 0x93, 0x98, 0x57, 0x42, 0xc6, 0xfb,
+	0x2f, 0xdb, 0x65, 0xf4, 0xd4, 0x52, 0x12, 0x55, 0xab, 0x8a, 0xc0, 0xaa, 0xfc, 0xf9, 0x89, 0xa8,
+	0x57, 0xa8, 0x4d, 0x8b, 0xe6, 0xe7, 0x40, 0x6e, 0xd1, 0xdc, 0x94, 0xbc, 0xae, 0xb1, 0xd2, 0x0c,
+	0x7f, 0x6e, 0x50, 0x9b, 0x79, 0x03, 0xcf, 0xef, 0xb1, 0x5a, 0x36, 0xb5, 0x46, 0xf2, 0x09, 0x26,
+	0xb9, 0xe7, 0x68, 0x30, 0x1b, 0x2e, 0xa6, 0x57, 0x6f, 0xe2, 0x47, 0xf3, 0x63, 0x6f, 0x65, 0xbd,
+	0x9e, 0x5c, 0x40, 0x68, 0x4a, 0x85, 0xba, 0x6c, 0xaa, 0x82, 0x0e, 0x66, 0xc1, 0x22, 0x60, 0x7b,
+	0x62, 0xce, 0x60, 0xec, 0x2d, 0x84, 0xc0, 0x49, 0xcd, 0xd7, 0x48, 0x83, 0x59, 0xb0, 0x08, 0x99,
+	0x3b, 0x93, 0x6b, 0x18, 0x97, 0x42, 0x9b, 0x46, 0xed, 0xe8, 0xc0, 0xe5, 0xbe, 0xda, 0xe7, 0xda,
+	0x83, 0x8d, 0x64, 0xc8, 0x0b, 0x51, 0xaf, 0x58, 0xa7, 0x9c, 0x13, 0x38, 0xbb, 0x45, 0x93, 0x1a,
+	0x6e, 0x36, 0x7d, 0x63, 0xbf, 0x03, 0x18, 0xb5, 0x0c, 0x79, 0x09, 0xa3, 0x76, 0x12, 0x2e, 0x69,
+	0xc2, 0x3c, 0xb2, 0xf9, 0xb6, 0xa4, 0xbb, 0xe3, 0x84, 0xb9, 0x33, 0x39, 0x87, 0x53, 0x85, 0x85,
+	0xd0, 0x74, 0xe8, 0xc8, 0x16, 0x10, 0x0a, 0x63, 0x3f, 0x66, 0x7a, 0xe2, 0xf8, 0x0e, 0xda, 0xda,
+	0x0a, 0x65, 0xc5, 0x77, 0xf4, 0xd4, 0x75, 0xe1, 0x11, 0x89, 0x60, 0xf2, 0x8b, 0x9b, 0xbc, 0x14,
+	0xf5, 0x8a, 0x8e, 0x66, 0xc3, 0x45, 0xc8, 0x7a, 0x6c, 0xab, 0x49, 0xd5, 0x64, 0x15, 0xae, 0xe9,
+	0xd8, 0x99, 0x3a, 0x68, 0x5d, 0x52, 0xf1, 0xdc, 0x88, 0x1c, 0xe9, 0xc4, 0x05, 0xf5, 0xf8, 0xea,
+	0xcf, 0x00, 0xce, 0xbe, 0x76, 0x93, 0x4f, 0x51, 0x6d, 0x45, 0x8e, 0xa4, 0x80, 0xe9, 0xc1, 0xf3,
+	0x91, 0x0f, 0x47, 0x1e, 0xe9, 0xe1, 0xc3, 0x47, 0x1f, 0xff, 0x47, 0xea, 0xb7, 0xe1, 0x0e, 0xc2,
+	0x6f, 0x42, 0x9b, 0x9b, 0x4a, 0x48, 0x4d, 0xde, 0xee, 0x8d, 0xdd, 0xea, 0x6d, 0x97, 0x71, 0xff,
+	0xbd, 0xab, 0xff, 0xee, 0x5f, 0x32, 0x5f, 0x3b, 0x85, 0x69, 0x7a, 0xd0, 0xc1, 0x81, 0xcd, 0x6f,
+	0xef, 0x76, 0x19, 0xa7, 0x0f, 0xaf, 0x7f, 0xf1, 0x98, 0xee, 0x47, 0x37, 0xe1, 0x14, 0xc2, 0x7e,
+	0x21, 0xc8, 0xfb, 0xe3, 0x9d, 0xde, 0x5b, 0x99, 0xe8, 0xf5, 0x11, 0x61, 0xab, 0xfa, 0x92, 0xdc,
+	0x5d, 0xae, 0x84, 0x29, 0x37, 0x59, 0x9c, 0x37, 0xeb, 0xe4, 0x73, 0x26, 0xbe, 0x73, 0x63, 0x44,
+	0x62, 0x3d, 0x97, 0xd6, 0x94, 0x28, 0x99, 0x27, 0xbd, 0x51, 0x66, 0xd9, 0xc8, 0xfd, 0x78, 0xd7,
+	0x7f, 0x07, 0x00, 0xfb, 0x8b, 0x58, 0x2f, 0xcb, 0x03, 0x00, 0x00,
 }

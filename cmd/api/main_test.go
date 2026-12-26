@@ -13,7 +13,7 @@ import (
 
 func TestRoutes(t *testing.T) {
 	dir := t.TempDir()
-	h := routes(dashboard.NewServer(nil, "2026-12-24"), dir)
+	h := routes(dashboard.NewServer(nil, nil, "2026-12-24"), dir)
 	get := func(method, path, body string) (int, string) {
 		r := httptest.NewRequest(method, path, strings.NewReader(body))
 		r.Header.Set("Content-Type", "application/json")

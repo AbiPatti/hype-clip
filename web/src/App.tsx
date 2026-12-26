@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
 import { Chart } from './Chart.tsx'
 import { Clips, Detail } from './Clips.tsx'
-import { useLive } from './live.ts'
+import { setChannels, useLive } from './live.ts'
 import { turnOnMotion, useCalm } from './motion.ts'
 import { last, type Channel, type State } from './state.ts'
+import { Setup } from './Setup.tsx'
 import { Wiring } from './Wiring.tsx'
 import { Words } from './Words.tsx'
 
@@ -33,6 +34,7 @@ export function App() {
     return () => clearInterval(timer)
   }, [])
 
+  const [choosing, setChoosing] = useState(false)
   const still = useCalm()
   const spike = state.latestSpike
   useEffect(() => {
@@ -46,6 +48,7 @@ export function App() {
   const focus = [pinned, followed, start].map((n) => state.channels.find((c) => c.name === n)).find((c) => c)
   const replay = state.status?.replay
   const p = focus && last(focus.points)
+  const listening = state.connected && !replay && !!state.status?.watching.length
   const feel = focus && mood(focus, state, now)
 
   return (
@@ -56,6 +59,8 @@ export function App() {
         <div className="controls">
           {still && <button onClick={turnOnMotion}>Turn on motion</button>}
           {pinned && <button onClick={() => setPinned(null)}>Follow the action</button>}
+          {listening && <button onClick={() => setChoosing(true)}>Change channels</button>}
+          {listening && <Stop />}
           <Mode state={state} replay={replay} />
         </div>
       </header>
@@ -79,14 +84,7 @@ export function App() {
               <Words key={`${focus.name} words`} words={focus.words} beat={state.beats} />
             </section>
           ) : (
-            <section className="recorder idle">
-              <h2>{state.connected ? 'No chat yet' : 'Connecting'}</h2>
-              <p>
-                {state.connected
-                  ? 'Start cmd/hype and cmd/ingest, and the first chat appears here by itself.'
-                  : 'Waiting for cmd/api. This page connects by itself.'}
-              </p>
-            </section>
+            <Idle state={state} />
           )}
 
           {state.channels.length > 1 && (
@@ -108,6 +106,7 @@ export function App() {
       </main>
 
       <Wiring state={state} />
+      {choosing && listening && <Setup state={state} onClose={() => setChoosing(false)} />}
       <Detail state={state} id={open} onClose={() => setOpen(null)} />
       <p className="sr-only" aria-live="polite">
         {spike ? `${spike.channel}'s chat is erupting` : ''}
@@ -116,9 +115,35 @@ export function App() {
   )
 }
 
+function Idle({ state }: { state: State }) {
+  const s = state.status
+  if (state.connected && s?.ingest && !s.replay && s.watching.length === 0) return <Setup state={state} />
+  let title = 'Connecting'
+  let text = 'Waiting for the server. This page connects by itself.'
+  if (state.connected && s?.watching.length) {
+    title = 'Tuning in'
+    text = s.replay ? 'Loading the recording.' : `Joining ${s.watching.join(', ')}. The first second of chat appears here.`
+  } else if (state.connected && s) {
+    title = 'Not listening'
+    text = "The ingest service isn't running. Start the whole system with: go run ./cmd/up"
+  }
+  return (
+    <section className="recorder idle">
+      <h2>{title}</h2>
+      <p>{text}</p>
+    </section>
+  )
+}
+
+function Stop() {
+  const [failed, setFailed] = useState(false)
+  return <button onClick={() => setChannels([]).catch(() => setFailed(true))}>{failed ? "Couldn't stop, try again" : 'Stop listening'}</button>
+}
+
 function Mode({ state, replay }: { state: State; replay: string | undefined }) {
   if (!state.connected) return <p className="mode off">Reconnecting</p>
-  if (!replay) return <p className="mode">Live now</p>
+  if (!replay && !state.status?.watching.length) return <p className="mode off">Not listening</p>
+  if (!replay) return <p className="mode">{state.status?.practice ? 'Live, practice mode' : 'Live, saving clips'}</p>
   const day = new Date(`${replay}T12:00`).toLocaleDateString([], { day: 'numeric', month: 'long', year: 'numeric' })
   return <p className="mode">Replay of real chat from {day}</p>
 }

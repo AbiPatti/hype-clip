@@ -75,6 +75,9 @@ export interface Status {
   redis: boolean
   clipper: boolean
   replay: string
+  watching: string[]
+  problem: string
+  practice: boolean // the clipper only pretends to make clips
 }
 
 export interface Point {

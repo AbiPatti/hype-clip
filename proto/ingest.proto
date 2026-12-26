@@ -1,0 +1,25 @@
+syntax = "proto3";
+
+package hypeclip.ingest.v1;
+
+option go_package = "github.com/AbiPatti/hype-clip/rpc/ingestpb";
+
+// IngestService chooses which chats are listened to.
+service IngestService {
+  // SetChannels replaces the channels being watched. An empty list stops listening. If any channel
+  // doesn't exist nothing changes.
+  rpc SetChannels(SetChannelsRequest) returns (Watching);
+
+  rpc GetWatching(GetWatchingRequest) returns (Watching);
+}
+
+message SetChannelsRequest {
+  repeated string channels = 1;
+}
+
+message GetWatchingRequest {}
+
+message Watching {
+  repeated string channels = 1; // empty when stopped
+  string problem = 2;           // why listening stopped by itself, or empty
+}

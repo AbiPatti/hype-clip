@@ -26,6 +26,13 @@ type Source struct {
 	log      *slog.Logger
 }
 
+// UnknownChannelError means Twitch has no channel with this name.
+type UnknownChannelError struct{ Login string }
+
+func (e *UnknownChannelError) Error() string {
+	return fmt.Sprintf("Twitch has no channel named %q", e.Login)
+}
+
 // Login loads the login saved by cmd/auth.
 func Login(cfg config.Config) (*twitch.Helix, *twitch.TokenSource, error) {
 	if err := cfg.RequireTwitch(); err != nil {
@@ -56,7 +63,7 @@ func Open(ctx context.Context, cfg config.Config, logins []string, log *slog.Log
 	}
 	for _, l := range logins {
 		if !slices.ContainsFunc(users, func(u twitch.User) bool { return u.Login == l }) {
-			return nil, fmt.Errorf("unknown channel: %s", l)
+			return nil, &UnknownChannelError{Login: l}
 		}
 	}
 	return &Source{helix: helix, tokens: tokens, channels: users, log: log}, nil

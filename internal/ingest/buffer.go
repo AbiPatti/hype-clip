@@ -47,6 +47,13 @@ func NewBuffer(channels []string, now time.Time) *Buffer {
 	}
 }
 
+// SetChannels changes the channels of seconds from here on. Call it while disconnected.
+func (b *Buffer) SetChannels(channels []string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.channels = channels
+}
+
 // Add files a message under the second it was received. One that arrives just after its second
 // closed goes into the next, rather than being lost.
 func (b *Buffer) Add(m chat.Message) {

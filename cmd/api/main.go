@@ -27,6 +27,7 @@ import (
 	"github.com/AbiPatti/hype-clip/rpc/clipperpb"
 	"github.com/AbiPatti/hype-clip/rpc/dashboardpb"
 	"github.com/AbiPatti/hype-clip/rpc/hypepb"
+	"github.com/AbiPatti/hype-clip/rpc/ingestpb"
 )
 
 const (
@@ -112,9 +113,11 @@ func startLive(ctx context.Context, cfg config.Config) *dashboard.Server {
 	client := &http.Client{Timeout: callTimeout}
 	scores := hypepb.NewHypeServiceProtobufClient(cfg.HypeURL, client)
 	clips := clipperpb.NewClipperServiceProtobufClient(cfg.ClipperURL, client)
+	// Starting on new channels looks them up and loads their emotes, which takes a few seconds.
+	ingest := ingestpb.NewIngestServiceProtobufClient(cfg.IngestURL, &http.Client{Timeout: 30 * time.Second})
 	rdb := bus.Connect(cfg.RedisAddr)
 
-	server := dashboard.NewServer(clips, "")
+	server := dashboard.NewServer(clips, ingest, "")
 	go bus.Listener{Readings: server.Readings, Clip: server.Clip, Joined: server.Resync}.Listen(ctx, rdb)
 	go server.Watch(ctx, dashboard.Checks{
 		Redis: func(ctx context.Context) error { return rdb.Ping(ctx).Err() },
@@ -122,9 +125,12 @@ func startLive(ctx context.Context, cfg config.Config) *dashboard.Server {
 			_, err := scores.GetScores(ctx, &hypepb.GetScoresRequest{})
 			return err
 		},
-		Clipper: func(ctx context.Context) error {
-			_, err := clips.ListClips(ctx, &clipperpb.ListClipsRequest{Limit: 1})
-			return err
+		Clipper: func(ctx context.Context) (bool, error) {
+			r, err := clips.ListClips(ctx, &clipperpb.ListClipsRequest{Limit: 1})
+			return r.GetDryRun(), err
+		},
+		Ingest: func(ctx context.Context) (*ingestpb.Watching, error) {
+			return ingest.GetWatching(ctx, &ingestpb.GetWatchingRequest{})
 		},
 	})
 	return server
@@ -146,11 +152,16 @@ func startReplay(ctx context.Context, cancel context.CancelCauseFunc, log *slog.
 		return nil, err
 	}
 	clips := &clipper.Service{Twitch: &clipper.DryRun{}, Journal: journal, Log: log, MaxPerHour: 1000}
-	server := dashboard.NewServer(clips, day)
+	server := dashboard.NewServer(clips, nil, day)
 	clips.OnChange = server.Clip
 	clips.Start(ctx)
 	sender := hype.NewClipSender(ctx, clips)
-	go server.Watch(ctx, dashboard.Checks{})
+	go server.Watch(ctx, dashboard.Checks{
+		Clipper: func(context.Context) (bool, error) { return true, nil },
+		Ingest: func(context.Context) (*ingestpb.Watching, error) {
+			return &ingestpb.Watching{Channels: rec.Channels}, nil
+		},
+	})
 	log.Info("replaying", "channels", rec.Channels, "messages", rec.Messages,
 		"from", rec.Start.Format("15:04"), "to", rec.End.Format("15:04"))
 

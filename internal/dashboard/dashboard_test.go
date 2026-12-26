@@ -15,6 +15,7 @@ import (
 	"github.com/AbiPatti/hype-clip/rpc/clipperpb"
 	"github.com/AbiPatti/hype-clip/rpc/dashboardpb"
 	"github.com/AbiPatti/hype-clip/rpc/hypepb"
+	"github.com/AbiPatti/hype-clip/rpc/ingestpb"
 )
 
 func heard(channel string, at time.Time) *hypepb.Readings {
@@ -40,9 +41,10 @@ func TestBoardKeepsRecentHistory(t *testing.T) {
 	if !h[keep-1].Score.At.AsTime().Equal(end) || len(h[keep-1].Words) != 1 || len(h[0].Words) != 0 {
 		t.Errorf("newest %v, words %v, oldest words %v", h[keep-1].Score.At.AsTime(), h[keep-1].Words, h[0].Words)
 	}
-	if !b.flowing(end) || b.flowing(end.Add(time.Minute)) {
-		t.Error("flowing is wrong")
+	if b.only([]string{"xqc"}) || !b.only(nil) || len(b.snapshot(end).Channels) != 0 {
+		t.Error("only is wrong")
 	}
+	b.add(heard("xqc", end))
 	if n := len(b.snapshot(end.Add(time.Hour)).Channels); n != 0 {
 		t.Errorf("%d channels still listed after an hour", n)
 	}
@@ -66,7 +68,7 @@ func nextEvent(t *testing.T, r *bufio.Reader) (name, data string) {
 }
 
 func TestPagesReceiveEventsAndShutdownEndsThem(t *testing.T) {
-	s := NewServer(nil, "")
+	s := NewServer(nil, nil, "")
 	web := httptest.NewServer(s.Events())
 	defer web.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
@@ -113,22 +115,43 @@ func TestSlowPageIsCutOffWithoutHoldingUpOthers(t *testing.T) {
 }
 
 func TestStatusChangesAreAnnounced(t *testing.T) {
-	s := NewServer(nil, "")
+	s := NewServer(nil, nil, "")
 	page := s.hub.join()
-	down := func(context.Context) error { return errors.New("down") }
-	s.check(t.Context(), Checks{Clipper: down})
-	s.check(t.Context(), Checks{Clipper: down})
-	if len(page) != 1 {
-		t.Fatalf("%d events for one change", len(page))
+	var broken error
+	watching := []string{"xqc"}
+	c := Checks{
+		Clipper: func(context.Context) (bool, error) { return true, broken },
+		Ingest: func(context.Context) (*ingestpb.Watching, error) {
+			return &ingestpb.Watching{Channels: watching}, nil
+		},
 	}
-	<-page
-	s.check(t.Context(), Checks{})
-	first, second := string(<-page), string(<-page)
-	if !strings.HasPrefix(first, "event: status") || !strings.HasPrefix(second, "event: resync") {
-		t.Errorf("clipper coming back sent %q then %q", first, second)
+	next := func() string {
+		if len(page) == 0 {
+			return "nothing"
+		}
+		name, _, _ := strings.Cut(strings.TrimPrefix(string(<-page), "event: "), "\n")
+		return name
+	}
+	broken = errors.New("down")
+	s.check(t.Context(), c)
+	s.check(t.Context(), c)
+	if a, b := next(), next(); a != "status" || b != "nothing" {
+		t.Errorf("one change sent %s, %s", a, b)
+	}
+	broken = nil
+	s.check(t.Context(), c)
+	if a, b := next(), next(); a != "status" || b != "resync" {
+		t.Errorf("clipper coming back sent %s, %s", a, b)
 	}
 	st, _ := s.GetStatus(t.Context(), &dashboardpb.GetStatusRequest{})
-	if !st.Clipper || !st.Hype || st.Ingest {
+	if !st.Clipper || !st.Practice || !st.Ingest || len(st.Watching) != 1 {
 		t.Errorf("status %v", st)
+	}
+
+	s.board.add(heard("xqc", time.Now()))
+	watching = nil
+	s.check(t.Context(), c)
+	if a, b := next(), next(); a != "status" || b != "resync" || len(s.board.snapshot(time.Now()).Channels) != 0 {
+		t.Errorf("stopping sent %s, %s", a, b)
 	}
 }

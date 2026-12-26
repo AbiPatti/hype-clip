@@ -9,6 +9,7 @@ package dashboardpb
 import (
 	clipperpb "github.com/AbiPatti/hype-clip/rpc/clipperpb"
 	hypepb "github.com/AbiPatti/hype-clip/rpc/hypepb"
+	ingestpb "github.com/AbiPatti/hype-clip/rpc/ingestpb"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	reflect "reflect"
@@ -201,11 +202,14 @@ func (*GetStatusRequest) Descriptor() ([]byte, []int) {
 
 type Status struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Ingest        bool                   `protobuf:"varint,1,opt,name=ingest,proto3" json:"ingest,omitempty"` // readings are arriving, which needs chat
+	Ingest        bool                   `protobuf:"varint,1,opt,name=ingest,proto3" json:"ingest,omitempty"`
 	Hype          bool                   `protobuf:"varint,2,opt,name=hype,proto3" json:"hype,omitempty"`
 	Redis         bool                   `protobuf:"varint,3,opt,name=redis,proto3" json:"redis,omitempty"`
 	Clipper       bool                   `protobuf:"varint,4,opt,name=clipper,proto3" json:"clipper,omitempty"`
-	Replay        string                 `protobuf:"bytes,5,opt,name=replay,proto3" json:"replay,omitempty"` // the day being replayed (2026-12-24), or empty when live
+	Replay        string                 `protobuf:"bytes,5,opt,name=replay,proto3" json:"replay,omitempty"`      // the day being replayed (2026-12-24), or empty when live
+	Watching      []string               `protobuf:"bytes,6,rep,name=watching,proto3" json:"watching,omitempty"`  // the channels being listened to
+	Problem       string                 `protobuf:"bytes,7,opt,name=problem,proto3" json:"problem,omitempty"`    // why listening stopped by itself, or empty
+	Practice      bool                   `protobuf:"varint,8,opt,name=practice,proto3" json:"practice,omitempty"` // the clipper only pretends to make clips
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -275,12 +279,33 @@ func (x *Status) GetReplay() string {
 	return ""
 }
 
+func (x *Status) GetWatching() []string {
+	if x != nil {
+		return x.Watching
+	}
+	return nil
+}
+
+func (x *Status) GetProblem() string {
+	if x != nil {
+		return x.Problem
+	}
+	return ""
+}
+
+func (x *Status) GetPractice() bool {
+	if x != nil {
+		return x.Practice
+	}
+	return false
+}
+
 var File_dashboard_proto protoreflect.FileDescriptor
 
 const file_dashboard_proto_rawDesc = "" +
 	"\n" +
 	"\x0fdashboard.proto\x12\x15hypeclip.dashboard.v1\x1a\rclipper.proto\x1a\n" +
-	"hype.proto\"\x14\n" +
+	"hype.proto\x1a\fingest.proto\"\x14\n" +
 	"\x12GetChannelsRequest\"o\n" +
 	"\x13GetChannelsResponse\x12:\n" +
 	"\bchannels\x18\x01 \x03(\v2\x1e.hypeclip.dashboard.v1.ChannelR\bchannels\x12\x1c\n" +
@@ -288,16 +313,20 @@ const file_dashboard_proto_rawDesc = "" +
 	"\aChannel\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x123\n" +
 	"\ahistory\x18\x02 \x03(\v2\x19.hypeclip.hype.v1.ReadingR\ahistory\"\x12\n" +
-	"\x10GetStatusRequest\"|\n" +
+	"\x10GetStatusRequest\"\xce\x01\n" +
 	"\x06Status\x12\x16\n" +
 	"\x06ingest\x18\x01 \x01(\bR\x06ingest\x12\x12\n" +
 	"\x04hype\x18\x02 \x01(\bR\x04hype\x12\x14\n" +
 	"\x05redis\x18\x03 \x01(\bR\x05redis\x12\x18\n" +
 	"\aclipper\x18\x04 \x01(\bR\aclipper\x12\x16\n" +
-	"\x06replay\x18\x05 \x01(\tR\x06replay2\xa9\x02\n" +
+	"\x06replay\x18\x05 \x01(\tR\x06replay\x12\x1a\n" +
+	"\bwatching\x18\x06 \x03(\tR\bwatching\x12\x18\n" +
+	"\aproblem\x18\a \x01(\tR\aproblem\x12\x1a\n" +
+	"\bpractice\x18\b \x01(\bR\bpractice2\xfe\x02\n" +
 	"\x10DashboardService\x12d\n" +
 	"\vGetChannels\x12).hypeclip.dashboard.v1.GetChannelsRequest\x1a*.hypeclip.dashboard.v1.GetChannelsResponse\x12Z\n" +
 	"\tListClips\x12%.hypeclip.clipper.v1.ListClipsRequest\x1a&.hypeclip.clipper.v1.ListClipsResponse\x12S\n" +
+	"\vSetChannels\x12&.hypeclip.ingest.v1.SetChannelsRequest\x1a\x1c.hypeclip.ingest.v1.Watching\x12S\n" +
 	"\tGetStatus\x12'.hypeclip.dashboard.v1.GetStatusRequest\x1a\x1d.hypeclip.dashboard.v1.StatusB/Z-github.com/AbiPatti/hype-clip/rpc/dashboardpbb\x06proto3"
 
 var (
@@ -321,19 +350,23 @@ var file_dashboard_proto_goTypes = []any{
 	(*Status)(nil),                      // 4: hypeclip.dashboard.v1.Status
 	(*hypepb.Reading)(nil),              // 5: hypeclip.hype.v1.Reading
 	(*clipperpb.ListClipsRequest)(nil),  // 6: hypeclip.clipper.v1.ListClipsRequest
-	(*clipperpb.ListClipsResponse)(nil), // 7: hypeclip.clipper.v1.ListClipsResponse
+	(*ingestpb.SetChannelsRequest)(nil), // 7: hypeclip.ingest.v1.SetChannelsRequest
+	(*clipperpb.ListClipsResponse)(nil), // 8: hypeclip.clipper.v1.ListClipsResponse
+	(*ingestpb.Watching)(nil),           // 9: hypeclip.ingest.v1.Watching
 }
 var file_dashboard_proto_depIdxs = []int32{
 	2, // 0: hypeclip.dashboard.v1.GetChannelsResponse.channels:type_name -> hypeclip.dashboard.v1.Channel
 	5, // 1: hypeclip.dashboard.v1.Channel.history:type_name -> hypeclip.hype.v1.Reading
 	0, // 2: hypeclip.dashboard.v1.DashboardService.GetChannels:input_type -> hypeclip.dashboard.v1.GetChannelsRequest
 	6, // 3: hypeclip.dashboard.v1.DashboardService.ListClips:input_type -> hypeclip.clipper.v1.ListClipsRequest
-	3, // 4: hypeclip.dashboard.v1.DashboardService.GetStatus:input_type -> hypeclip.dashboard.v1.GetStatusRequest
-	1, // 5: hypeclip.dashboard.v1.DashboardService.GetChannels:output_type -> hypeclip.dashboard.v1.GetChannelsResponse
-	7, // 6: hypeclip.dashboard.v1.DashboardService.ListClips:output_type -> hypeclip.clipper.v1.ListClipsResponse
-	4, // 7: hypeclip.dashboard.v1.DashboardService.GetStatus:output_type -> hypeclip.dashboard.v1.Status
-	5, // [5:8] is the sub-list for method output_type
-	2, // [2:5] is the sub-list for method input_type
+	7, // 4: hypeclip.dashboard.v1.DashboardService.SetChannels:input_type -> hypeclip.ingest.v1.SetChannelsRequest
+	3, // 5: hypeclip.dashboard.v1.DashboardService.GetStatus:input_type -> hypeclip.dashboard.v1.GetStatusRequest
+	1, // 6: hypeclip.dashboard.v1.DashboardService.GetChannels:output_type -> hypeclip.dashboard.v1.GetChannelsResponse
+	8, // 7: hypeclip.dashboard.v1.DashboardService.ListClips:output_type -> hypeclip.clipper.v1.ListClipsResponse
+	9, // 8: hypeclip.dashboard.v1.DashboardService.SetChannels:output_type -> hypeclip.ingest.v1.Watching
+	4, // 9: hypeclip.dashboard.v1.DashboardService.GetStatus:output_type -> hypeclip.dashboard.v1.Status
+	6, // [6:10] is the sub-list for method output_type
+	2, // [2:6] is the sub-list for method input_type
 	2, // [2:2] is the sub-list for extension type_name
 	2, // [2:2] is the sub-list for extension extendee
 	0, // [0:2] is the sub-list for field type_name

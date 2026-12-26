@@ -4,6 +4,7 @@ package hypeclip.dashboard.v1;
 
 import "clipper.proto";
 import "hype.proto";
+import "ingest.proto";
 
 option go_package = "github.com/AbiPatti/hype-clip/rpc/dashboardpb";
 
@@ -15,6 +16,9 @@ service DashboardService {
 
   // ListClips passes the question on to the clipper, which owns the records.
   rpc ListClips(hypeclip.clipper.v1.ListClipsRequest) returns (hypeclip.clipper.v1.ListClipsResponse);
+
+  // SetChannels passes the choice on to ingest. An empty list stops listening.
+  rpc SetChannels(hypeclip.ingest.v1.SetChannelsRequest) returns (hypeclip.ingest.v1.Watching);
 
   // GetStatus says which parts of the system are working.
   rpc GetStatus(GetStatusRequest) returns (Status);
@@ -35,9 +39,12 @@ message Channel {
 message GetStatusRequest {}
 
 message Status {
-  bool ingest = 1; // readings are arriving, which needs chat
+  bool ingest = 1;
   bool hype = 2;
   bool redis = 3;
   bool clipper = 4;
   string replay = 5; // the day being replayed (2026-12-24), or empty when live
+  repeated string watching = 6; // the channels being listened to
+  string problem = 7;           // why listening stopped by itself, or empty
+  bool practice = 8;            // the clipper only pretends to make clips
 }

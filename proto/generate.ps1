@@ -27,7 +27,7 @@ try {
     if ($LASTEXITCODE) { throw 'installing protoc-gen-twirp failed' }
     $env:PATH = "$env:GOBIN;$env:PATH"
     # Twirp's generator takes one Go package per run.
-    foreach ($file in 'hype.proto', 'clipper.proto', 'dashboard.proto') {
+    foreach ($file in 'hype.proto', 'clipper.proto', 'ingest.proto', 'dashboard.proto') {
         & $protoc --proto_path=proto --go_out=. --go_opt=module=github.com/AbiPatti/hype-clip --twirp_out=. --twirp_opt=module=github.com/AbiPatti/hype-clip $file
         if ($LASTEXITCODE) { throw "protoc failed on $file" }
     }

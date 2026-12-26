@@ -39,6 +39,7 @@ message ListClipsRequest {
 
 message ListClipsResponse {
   repeated Clip clips = 1;
+  bool dry_run = 2; // new moments are only pretended to be clipped
 }
 
 enum ClipStatus {
