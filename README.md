@@ -8,6 +8,14 @@ HypeClip listens to live Twitch chat, notices when a crowd suddenly reacts, and 
 Each channel is compared with its own recent history. A quiet chat waking up counts as much as a busy one exploding, and
 one person spamming does not count as a crowd.
 
+After the [one-time setup](#quick-start), one command starts everything:
+
+```
+go run ./cmd/up
+```
+
+Then open http://localhost:8080 and choose the channels to listen to.
+
 ## How it works
 
 ```
