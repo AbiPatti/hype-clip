@@ -123,7 +123,7 @@ export type Event =
 export const empty: State = {
   loaded: false,
   connected: false,
-  threshold: 5,
+  threshold: 3.5,
   channels: [],
   clips: [],
   clipsKnown: true,

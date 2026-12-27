@@ -41,7 +41,7 @@ ingest serves `proto/ingest.proto` on localhost. The dashboard's channel picker 
 - Chat is grouped into whole seconds and sent once per second. Scoring only uses finished seconds, so this adds no delay to it.
 - Each second lists the channels watched for all of it, so a silent channel and an unwatched one are never confused.
 - A call succeeds only once the second is stored in Redis. Until then ingest keeps it and retries, in order.
-- ingest holds up to 6 minutes of chat (or 300,000 messages) and then drops the oldest, since scoring looks back about 5 minutes.
+- ingest holds up to 6 minutes of chat (or 300,000 messages) and then drops the oldest, more than the 3 minutes scoring looks back.
 - Delivery is at least once. The next second to count is saved per channel, so a repeated second is skipped, even after a restart.
 - The buffer is in memory: chat is lost while ingest itself is down.
 - There is no authentication between the services, so hype listens on localhost only.
@@ -56,17 +56,19 @@ After changing the contract, regenerate the code with `powershell -ExecutionPoli
 - Recorded hours count only gaps of 5 minutes or less between messages, so downtime isn't reported as coverage.
 
 ## Hype score
-Once per second, each channel's last 5 seconds are compared with its own previous 5 minutes:
+Once per second, each channel's last 5 seconds are compared with its own previous 3 minutes:
 
 ```
 z     = (rate now - mean baseline rate) / max(standard deviation, Poisson floor)
-score = z × (1 + 0.5 × rise in emote share) × (unique chatters / messages)
+score = z × (1 + 0.5 × rise in emote share) × (unique chatters / messages) × max(1, mean baseline rate)^0.25
 ```
 
 - The baseline is measured in 5-second blocks, so like is compared with like.
 - Emotes amplify a burst but can't create one. Unique chatters discount spam from a few people.
+- The last factor gives credit for size. A chat that is always fast can't multiply its speed the way a slow one can, so without it the
+  biggest channels almost never spike.
 - The Poisson floor keeps very quiet or very even chats from producing huge scores.
-- A spike needs a score of 5 for 2 consecutive seconds from at least 8 people, at most once a minute per channel.
+- A spike needs a score of 3.5 for 2 consecutive seconds from at least 12 people, at most once a minute per channel.
 - Bots and `!commands` are ignored. 7TV, BetterTTV and FrankerFaceZ emotes are matched by name.
 
 ## Scoring state
@@ -132,4 +134,30 @@ isn't asked for clips, and the page labels those moments as practice runs.
 so the system is never left half running. It starts the clipper in practice mode unless given `-clips`.
 
 ## Tuning
-The score settings are starting values that have not been tuned against labeled moments yet.
+`cmd/replay` scores recorded chat at full speed with the live engine and grades the picks against clips that viewers made.
+
+**What counts as right.** Twitch lists the clips of a channel and where in the broadcast they are. Clips showing mostly the same video form one
+moment, and the 10 moments per hour that most people clipped are the highlights. Accounts that clipped three or more of the recorded channels
+are left out, since that is a clipping service and not a viewer. A pick is right if at least half of its video is also in a viewer's clip.
+
+**What is optimized.** F2, which combines precision and recall and counts recall double: a missed moment is gone, a dull clip can be deleted.
+No channel may get more than 15 clips an hour, because clipping nonstop would otherwise win.
+
+**Result** (2026-12-26, 33.8 hours, 11 channels, 23,760 settings tried):
+
+| | Highlights caught (recall) | Picks that were highlights (precision) | F2 |
+|---|---|---|---|
+| Tuned settings, on the data they were tuned on | 60% | 30% | 0.50 |
+| **HypeClip, each channel graded with settings tuned on the others** | **51%** | **29%** | **0.44** |
+| "Chat is N times faster than normal", tuned and graded the same way | 54% | 24% | 0.43 |
+| Random picks, same number per channel | 19% | 11% | 0.17 |
+
+- The simple rule comes close: it catches slightly more, and more of its clips are dull. The scoring formula itself adds less than tuning does.
+- Precision is a lower bound. A good moment nobody clipped counts as wrong, which is common on small channels.
+- Eleven channels from two days is a small sample. The formula was also chosen on this data, so channels recorded later are the real test.
+- Twitch documents a clip's `vod_offset` as its start. Clips of different lengths only line up with their creation times if it is the end.
+- Following the page cursor of Get Clips repeats some clips and skips others, so clips are requested in short time ranges, several times.
+
+A full replay takes about 0.5 seconds in memory and 28 seconds through Redis (Ryzen 7 7800X3D, Redis in Docker). Both find the same
+moments except for one, because Redis counts unique chatters approximately.
+

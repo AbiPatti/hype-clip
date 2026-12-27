@@ -23,20 +23,23 @@ type Config struct {
 	MinChatters int     // distinct people needed in Window
 	Cooldown    int     // between spikes on one channel
 	EmoteWeight float64 // how much a rise in emote use amplifies the score
+	SizeCredit  float64 // how much a chat that is always fast amplifies the score
 }
 
-// DefaultConfig is a reasoned starting point, not yet tuned against labeled moments.
+// DefaultConfig was tuned with cmd/replay -tune on 32 hours of recorded chat, against the moments
+// viewers clipped.
 func DefaultConfig() Config {
 	return Config{
 		Window:      5,
-		Baseline:    300,
+		Baseline:    180,
 		Warmup:      60,
 		Break:       60,
-		Threshold:   5,
+		Threshold:   3.5,
 		Hold:        2,
-		MinChatters: 8,
+		MinChatters: 12,
 		Cooldown:    60,
 		EmoteWeight: 0.5,
+		SizeCredit:  0.25,
 	}
 }
 
@@ -134,7 +137,7 @@ func (e *Engine) Score(ctx context.Context, s Second) ([]Sample, error) {
 	for i, name := range names {
 		st := states[name]
 		out[i] = e.sample(name, st, now, windows[i])
-		e.applyRules(&out[i], &st, now)
+		e.cfg.Judge(&out[i], &st, now)
 		states[name] = st
 	}
 	// Saving Next last is what makes a retry safe: until then, the second counts as not done.
@@ -201,17 +204,22 @@ func (e *Engine) sample(channel string, st State, now int64, w Window) Sample {
 	lift := max(0, s.EmoteShare-share(pastEmotes, pastMsgs))
 	// One person sending 20 messages is spam; 20 people sending one each is hype.
 	breadth := float64(s.Chatters) / float64(msgs)
-	s.Score = z * (1 + e.cfg.EmoteWeight*lift) * min(1, breadth)
+	// A chat that is already fast can't multiply its speed the way a slow one can.
+	size := math.Pow(max(1, s.Normal), e.cfg.SizeCredit)
+	s.Score = z * (1 + e.cfg.EmoteWeight*lift) * min(1, breadth) * size
 	return s
 }
 
-func (e *Engine) applyRules(s *Sample, st *State, now int64) {
-	if !s.Ready || s.Score < e.cfg.Threshold || s.Chatters < e.cfg.MinChatters {
+// Judge decides whether a scored sample is a spike, and updates st. It is separate from scoring so
+// that tuning can try many rules on the same scores, replacing any earlier verdict.
+func (c Config) Judge(s *Sample, st *State, now int64) {
+	s.Spike = false
+	if !s.Ready || s.Score < c.Threshold || s.Chatters < c.MinChatters {
 		st.Held, st.Fired = 0, false
 		return
 	}
 	st.Held++
-	if st.Held >= e.cfg.Hold && !st.Fired && now-st.LastSpike >= int64(e.cfg.Cooldown) {
+	if st.Held >= c.Hold && !st.Fired && now-st.LastSpike >= int64(c.Cooldown) {
 		s.Spike, st.Fired, st.LastSpike = true, true, now
 	}
 }

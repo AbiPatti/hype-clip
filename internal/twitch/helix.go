@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -155,6 +156,11 @@ type Clip struct {
 	Title        string    `json:"title"`
 	Duration     float64   `json:"duration"` // seconds
 	CreatedAt    time.Time `json:"created_at"`
+	Views        int       `json:"view_count"`
+	VideoID      string    `json:"video_id"` // the past broadcast it was cut from, "" once that is gone
+	// VODOffset is where in that broadcast the clip ends, in seconds. Twitch's docs say "starts", but
+	// 30 and 60 second clips both have offsets a few seconds after the moment they were created.
+	VODOffset *int `json:"vod_offset"`
 }
 
 // CreateClip asks Twitch to clip a live channel. The clip ends about 5 seconds after the call and
@@ -193,6 +199,51 @@ func (h *Helix) ClipsBetween(ctx context.Context, broadcasterID string, from, to
 		"ended_at":       {to.UTC().Format(time.RFC3339)},
 		"first":          {"100"},
 	})
+}
+
+// AllClipsBetween is ClipsBetween without the limit of 100. Following Twitch's page cursor repeats some
+// clips and skips others, so this asks for time ranges short enough to fit on one page instead.
+func (h *Helix) AllClipsBetween(ctx context.Context, broadcasterID string, from, to time.Time) ([]Clip, error) {
+	clips, err := h.ClipsBetween(ctx, broadcasterID, from, to)
+	if err != nil {
+		return nil, err
+	}
+	half := to.Sub(from) / 2
+	// The longer the range, the more clips are missing from the answer, long before it reaches 100.
+	if len(clips) < 25 || half < time.Minute {
+		return clips, nil
+	}
+	older, err := h.AllClipsBetween(ctx, broadcasterID, from, from.Add(half))
+	if err != nil {
+		return nil, err
+	}
+	newer, err := h.AllClipsBetween(ctx, broadcasterID, from.Add(half), to)
+	if err != nil {
+		return nil, err
+	}
+	seen := map[string]bool{}
+	return slices.DeleteFunc(slices.Concat(clips, older, newer), func(c Clip) bool {
+		again := seen[c.ID]
+		seen[c.ID] = true
+		return again
+	}), nil
+}
+
+// Video is a past broadcast.
+type Video struct {
+	ID        string    `json:"id"`
+	CreatedAt time.Time `json:"created_at"` // when the broadcast started
+}
+
+// Broadcasts returns a channel's most recent past broadcasts, up to 100. Twitch deletes them after
+// 7 to 60 days.
+func (h *Helix) Broadcasts(ctx context.Context, userID string) ([]Video, error) {
+	var resp struct {
+		Data []Video `json:"data"`
+	}
+	q := url.Values{"user_id": {userID}, "type": {"archive"}, "first": {"100"}}
+	err := h.do(ctx, http.MethodGet, "/videos", q, nil, &resp)
+	return resp.Data, err
 }
 
 func (h *Helix) clips(ctx context.Context, q url.Values) ([]Clip, error) {

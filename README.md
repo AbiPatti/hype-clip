@@ -29,7 +29,7 @@ Twitch chat --> ingest --> hype --> clipper --> Twitch clips
 | Service | Job |
 |---|---|
 | `ingest` | Holds one WebSocket to Twitch and sends chat on in whole seconds |
-| `hype` | Scores every channel once a second against its previous five minutes |
+| `hype` | Scores every channel once a second against its own recent normal |
 | `clipper` | Asks Twitch for a clip and follows it until it can be watched |
 | `api` | Serves the dashboard and pushes live updates to it |
 
@@ -39,6 +39,24 @@ dashboard is React and TypeScript.
 Any service can restart on its own. While `hype` or Redis is down, `ingest` holds up to six minutes of chat and
 delivers it afterwards, and each message is counted once. [docs/architecture.md](docs/architecture.md) covers the design,
 the failure handling and the known gaps.
+
+## How a moment is detected
+
+Once a second, every channel gets a score:
+
+```
+score = z-score of chat speed × emote boost × crowd share × size credit
+```
+
+| Part | Meaning |
+|---|---|
+| z-score | How far the last 5 seconds are above the channel's previous 3 minutes, relative to how much its chat usually varies |
+| Emote boost | Up to 1.5x when people use more emotes than usual |
+| Crowd share | Different people divided by messages, so one spammer can't fake a crowd |
+| Size credit | A boost for chats that are always fast, since they can't multiply their speed the way a slow one can |
+
+A score of 3.5 for two seconds in a row, from at least 12 people, makes a clip. These values were
+[tuned on what viewers clipped](#tuned-on-what-viewers-clipped).
 
 ## Quick start
 
@@ -88,7 +106,21 @@ go run ./cmd/record -stats
 go run ./cmd/api -replay 2026-12-24
 ```
 
-Use the date of your own recording. Replay needs neither Redis nor a Twitch login, and never makes clips.
+Use the date of your own recording. This needs neither Redis nor a Twitch login, and never makes clips.
+
+### Tuned on what viewers clipped
+
+`cmd/replay` runs every recording through the scorer at full speed and grades the result against the moments viewers clipped themselves.
+
+```
+go run ./cmd/replay -fetch   # save the viewers' clips, once after recording
+go run ./cmd/replay          # replay and grade the current settings
+go run ./cmd/replay -tune    # search for better settings
+```
+
+On 33.8 hours of recorded chat from 11 channels, one full replay takes about half a second. Graded only on channels the settings were
+not tuned on, HypeClip catches 51% of the most-clipped moments. Random picks, using as many clips, catch 19%.
+[docs/architecture.md](docs/architecture.md#tuning) explains how this is measured and where it falls short.
 
 ## Development
 
@@ -102,5 +134,5 @@ npm --prefix web test
 
 ## Status
 
-Ingestion, scoring, clipping and the dashboard work today, on one machine. The scoring settings are sensible starting values
-that have not been tuned yet. Next are tuning against labeled moments, load testing, and permanent clip history on AWS.
+Ingestion, scoring, clipping and the dashboard work today, on one machine. The scoring settings are tuned on recorded
+chat. Next are load testing and permanent clip history on AWS.

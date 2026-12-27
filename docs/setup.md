@@ -63,7 +63,7 @@ Here the clipper makes real clips unless it is given `-dry-run`.
 
 | Option | Meaning |
 |---|---|
-| `hype -threshold 6` | Score that counts as a moment. The default is 5, and higher is stricter. |
+| `hype -threshold 6` | Score that counts as a moment. The default is 3.5, and higher is stricter. |
 | `hype -memory` | Keep the scoring state in memory instead of Redis. The live dashboard will not receive scores. |
 | `clipper -max-per-hour 10` | Most clips to make in an hour, across all channels. The default is 30. |
 | `ingest -channels a,b` | Start with these channels instead of waiting for the dashboard. |
@@ -84,6 +84,22 @@ go run ./cmd/api -replay 2026-12-24 -from 17:35
 
 `-replay` takes the date in the file name. `-from` is a local time. Without it, replay starts six minutes into the recording, so
 there is enough history to score against.
+
+To grade the scoring against viewers' clips, save those clips first. This needs the Twitch login and takes a minute or two. Do it within a
+week of recording, because Twitch deletes past broadcasts and clips can't be placed in time without them.
+
+```
+go run ./cmd/replay -fetch
+go run ./cmd/replay
+```
+
+| Option | Meaning |
+|---|---|
+| `replay -threshold 5` | Grade a different threshold. |
+| `replay -list` | List every pick and every missed highlight, with links. |
+| `replay -tune` | Try thousands of settings and show the best. |
+| `replay -channels a,b` | Only these channels. |
+| `replay -redis` | Count in Redis instead of in memory. Uses its own Redis database (14). |
 
 ## Settings
 
