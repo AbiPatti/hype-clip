@@ -29,6 +29,7 @@ type Spike struct {
 type Scorer struct {
 	engine *score.Engine
 	recent *recentChat
+	words  map[string][]Word // for each channel in the second just scored
 	ids    map[string]string // channel login to ID
 	hold   time.Duration
 	limit  float64 // the score that counts as hype
@@ -45,14 +46,16 @@ func (s *Scorer) Score(ctx context.Context, sec score.Second) ([]score.Sample, [
 	if err != nil || len(samples) == 0 {
 		return nil, nil, err
 	}
+	said := make(map[string][]chat.Message, len(samples))
 	for _, m := range sec.Messages {
-		s.recent.add(m)
+		said[m.ChannelLogin] = append(said[m.ChannelLogin], m)
 		s.ids[m.ChannelLogin] = m.ChannelID
 	}
+	s.words = s.recent.addAll(samples, said)
 	var spikes []Spike
 	for _, x := range samples {
 		if x.Spike {
-			word, count := s.recent.top(x.Channel, x.At)
+			word, count := top(s.words[x.Channel])
 			spikes = append(spikes, Spike{
 				Sample:    x,
 				TopWord:   word,
@@ -71,7 +74,7 @@ func (s *Scorer) readings(samples []score.Sample) *hypepb.Readings {
 	out := &hypepb.Readings{Threshold: s.limit}
 	for _, x := range samples {
 		r := &hypepb.Reading{Score: toProto(x), Spike: x.Spike}
-		for _, w := range s.recent.words(x.Channel, x.At, maxWords) {
+		for _, w := range s.words[x.Channel] {
 			r.Words = append(r.Words, &hypepb.Word{Text: w.Text, Count: int32(w.Count), EmoteId: w.EmoteID})
 		}
 		out.Readings = append(out.Readings, r)

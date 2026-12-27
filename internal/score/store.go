@@ -51,10 +51,8 @@ type State struct {
 
 // Store keeps per-second counters and channel state. Not safe for concurrent use.
 type Store interface {
-	// Write sets the totals of one second, replacing any written before.
-	Write(ctx context.Context, sec int64, tallies map[string]*Tally) error
-	// Read answers the queries in order.
-	Read(ctx context.Context, queries []Query) ([]Window, error)
+	// Count sets the totals of one second, replacing any set before, then answers the queries in order.
+	Count(ctx context.Context, sec int64, tallies map[string]*Tally, queries []Query) ([]Window, error)
 	SaveStates(ctx context.Context, states map[string]State) error
 	// LoadStates leaves out channels it knows nothing about.
 	LoadStates(ctx context.Context, channels []string) (map[string]State, error)
@@ -77,17 +75,13 @@ func NewMemoryStore(seconds int) *MemoryStore {
 	return &MemoryStore{size: int64(seconds), rings: map[string][]slot{}, states: map[string]State{}}
 }
 
-func (s *MemoryStore) Write(_ context.Context, sec int64, tallies map[string]*Tally) error {
+func (s *MemoryStore) Count(_ context.Context, sec int64, tallies map[string]*Tally, queries []Query) ([]Window, error) {
 	for channel, t := range tallies {
 		if s.rings[channel] == nil {
 			s.rings[channel] = make([]slot, s.size)
 		}
 		s.rings[channel][sec%s.size] = slot{sec: sec, Tally: *t}
 	}
-	return nil
-}
-
-func (s *MemoryStore) Read(_ context.Context, queries []Query) ([]Window, error) {
 	out := make([]Window, len(queries))
 	for i, q := range queries {
 		out[i].Buckets = make([]Bucket, q.To-q.From)

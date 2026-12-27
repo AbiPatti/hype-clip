@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/AbiPatti/hype-clip/internal/chat"
+	"github.com/AbiPatti/hype-clip/internal/metrics"
 	"github.com/AbiPatti/hype-clip/internal/score"
 )
 
@@ -93,6 +94,7 @@ func (b *Buffer) Close(now time.Time) {
 		b.messages += len(msgs)
 	}
 	for len(b.queue) > maxSeconds || b.messages > maxMessages && len(b.queue) > 1 {
+		metrics.Dropped.Add(float64(len(b.queue[0].Messages)))
 		b.dropFirst()
 		b.dropped++
 	}

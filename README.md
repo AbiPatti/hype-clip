@@ -122,6 +122,21 @@ On 33.8 hours of recorded chat from 11 channels, one full replay takes about hal
 not tuned on, HypeClip catches 51% of the most-clipped moments. Random picks, using as many clips, catch 19%.
 [docs/architecture.md](docs/architecture.md#tuning) explains how this is measured and where it falls short.
 
+## Load tested
+
+| Synthetic chat, 5 minutes, one PC | p99 latency | Messages lost |
+|---|---|---|
+| 50,000 messages a minute, 500 channels | 25.5 ms | 0 |
+| 1,000,000 messages a minute, 100 channels | 32.3 ms | 0 |
+
+Latency runs from the end of a second of chat until `hype` confirms it is scored and stored in Redis. Each figure is the worst of three runs.
+
+![p99 latency against load, before and after the fixes](docs/images/load-test.svg)
+
+The first version missed the 50 ms goal at 250 channels. Profiling showed that `hype` read three minutes of its own history back from Redis every second.
+Fixing that and three smaller problems cut p99 from 77 to 25 ms at 500 channels. [docs/load-testing.md](docs/load-testing.md) has the method, the
+profiles, every fix, and what the test does not show.
+
 ## Development
 
 ```
@@ -135,4 +150,4 @@ npm --prefix web test
 ## Status
 
 Ingestion, scoring, clipping and the dashboard work today, on one machine. The scoring settings are tuned on recorded
-chat. Next are load testing and permanent clip history on AWS.
+chat, and the pipeline is load tested. Next is permanent clip history on AWS.

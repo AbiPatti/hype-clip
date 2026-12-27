@@ -9,6 +9,7 @@ import (
 	"github.com/twitchtv/twirp"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/AbiPatti/hype-clip/internal/metrics"
 	"github.com/AbiPatti/hype-clip/internal/score"
 	"github.com/AbiPatti/hype-clip/rpc/hypepb"
 )
@@ -97,6 +98,7 @@ func (s *Sender) send(ctx context.Context) bool {
 		s.Buffer.Done(batch[len(batch)-1].Unix)
 		return true
 	default:
+		metrics.Failed.Inc()
 		if !s.down {
 			s.Log.Warn("can't deliver to hype, holding chat until it's back", "err", err)
 		}
@@ -110,6 +112,8 @@ func (s *Sender) send(ctx context.Context) bool {
 	}
 	for _, sec := range batch {
 		s.messages += len(sec.Messages)
+		metrics.Delivered.Add(float64(len(sec.Messages)))
+		metrics.Since(metrics.Delivery, time.Unix(sec.Unix+1, 0))
 	}
 	s.Buffer.Done(batch[len(batch)-1].Unix)
 	return true

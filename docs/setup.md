@@ -66,6 +66,7 @@ Here the clipper makes real clips unless it is given `-dry-run`.
 | `hype -threshold 6` | Score that counts as a moment. The default is 3.5, and higher is stricter. |
 | `hype -memory` | Keep the scoring state in memory instead of Redis. The live dashboard will not receive scores. |
 | `clipper -max-per-hour 10` | Most clips to make in an hour, across all channels. The default is 30. |
+| `hype -pprof` | Serve CPU and memory profiles at `/debug/pprof/`. |
 | `ingest -channels a,b` | Start with these channels instead of waiting for the dashboard. |
 
 ## Recording and replaying chat

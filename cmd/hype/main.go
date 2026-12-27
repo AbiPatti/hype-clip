@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/http/pprof"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -26,6 +27,7 @@ import (
 	"github.com/AbiPatti/hype-clip/internal/emotes"
 	"github.com/AbiPatti/hype-clip/internal/hype"
 	"github.com/AbiPatti/hype-clip/internal/live"
+	"github.com/AbiPatti/hype-clip/internal/metrics"
 	"github.com/AbiPatti/hype-clip/internal/record"
 	"github.com/AbiPatti/hype-clip/internal/score"
 	"github.com/AbiPatti/hype-clip/rpc/clipperpb"
@@ -37,6 +39,7 @@ func main() {
 	channels := flag.String("channels", "", "with -recorded: comma-separated channel logins (default: all)")
 	threshold := flag.Float64("threshold", score.DefaultConfig().Threshold, "score that counts as hype")
 	memory := flag.Bool("memory", false, "keep counts in this process instead of Redis (lost on exit)")
+	profile := flag.Bool("pprof", false, "serve CPU and memory profiles at /debug/pprof/")
 	flag.Parse()
 
 	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
@@ -48,12 +51,14 @@ func main() {
 	cfg, err := config.Load()
 	switch {
 	case err != nil:
+	case *recorded && *profile:
+		err = errors.New("-pprof only works with the running service, not with -recorded")
 	case *recorded:
 		err = runRecorded(ctx, log, cfg.DataDir, live.ParseLogins(*channels), sc)
 	case *channels != "":
 		err = fmt.Errorf("-channels only works with -recorded; for live chat run: go run ./cmd/ingest -channels %s", *channels)
 	default:
-		err = runService(ctx, cfg, sc, *memory)
+		err = runService(ctx, cfg, sc, *memory, *profile)
 	}
 	if err != nil && !errors.Is(err, context.Canceled) {
 		log.Error("hype failed", "err", err)
@@ -61,7 +66,7 @@ func main() {
 	}
 }
 
-func runService(ctx context.Context, cfg config.Config, sc score.Config, memory bool) error {
+func runService(ctx context.Context, cfg config.Config, sc score.Config, memory, profile bool) error {
 	var store score.Store = score.NewMemoryStore(sc.History())
 	var announce *bus.Publisher
 	if memory {
@@ -85,6 +90,11 @@ func runService(ctx context.Context, cfg config.Config, sc score.Config, memory 
 	mux := http.NewServeMux()
 	handler := hypepb.NewHypeServiceServer(service)
 	mux.Handle(handler.PathPrefix(), http.MaxBytesHandler(handler, maxRequest))
+	mux.Handle("/metrics", metrics.Handler())
+	if profile {
+		mux.HandleFunc("/debug/pprof/", pprof.Index)
+		mux.HandleFunc("/debug/pprof/profile", pprof.Profile)
+	}
 	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 2 * time.Minute}
 	ln, err := net.Listen("tcp", cfg.HypeAddr)
 	if err != nil {

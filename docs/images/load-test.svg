@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 440" font-family="system-ui,-apple-system,Segoe UI,sans-serif" font-size="13" role="img" aria-label="p99 latency against load, before and after the fixes">
+<rect width="1000" height="440" fill="#ffffff"/>
+<text x="24" y="30" font-size="17" font-weight="600" fill="#191919">p99 latency as the load grows, before and after the fixes</text>
+<text x="80" y="68" fill="#191919" font-weight="600">More channels, 50,000 messages a minute in total</text>
+<line x1="80" x2="470" y1="380.0" y2="380.0" stroke="#e6e5e0"/><text x="72" y="384.0" text-anchor="end" fill="#666666">0</text>
+<line x1="80" x2="470" y1="301.1" y2="301.1" stroke="#e6e5e0"/><text x="72" y="305.1" text-anchor="end" fill="#666666">50 ms</text>
+<line x1="80" x2="470" y1="222.2" y2="222.2" stroke="#e6e5e0"/><text x="72" y="226.2" text-anchor="end" fill="#666666">100 ms</text>
+<line x1="80" x2="470" y1="143.3" y2="143.3" stroke="#e6e5e0"/><text x="72" y="147.3" text-anchor="end" fill="#666666">150 ms</text>
+<line x1="80" x2="470" y1="301.1" y2="301.1" stroke="#191919" stroke-dasharray="4 4"/><text x="470" y="318.1" text-anchor="end" fill="#191919">limit: 50 ms</text>
+<text x="80.0" y="402" text-anchor="middle" fill="#666666">0</text>
+<text x="177.5" y="402" text-anchor="middle" fill="#666666">500</text>
+<text x="275.0" y="402" text-anchor="middle" fill="#666666">1,000</text>
+<text x="372.5" y="402" text-anchor="middle" fill="#666666">1,500</text>
+<text x="470.0" y="402" text-anchor="middle" fill="#666666">2,000</text>
+<polyline fill="none" stroke="#8f8d86" stroke-width="2" points="99.5,323.5 128.8,297.6 177.5,258.3 275.0,169.6"/>
+<circle cx="99.5" cy="323.5" r="5" fill="#8f8d86" stroke="#ffffff" stroke-width="2"/>
+<circle cx="128.8" cy="297.6" r="5" fill="#8f8d86" stroke="#ffffff" stroke-width="2"/>
+<circle cx="177.5" cy="258.3" r="5" fill="#8f8d86" stroke="#ffffff" stroke-width="2"/>
+<circle cx="275.0" cy="169.6" r="5" fill="#8f8d86" stroke="#ffffff" stroke-width="2"/>
+<text x="285.0" y="173.6" text-anchor="start" fill="#191919" font-weight="600">Before: 133 ms</text>
+<polyline fill="none" stroke="#257de0" stroke-width="2" points="99.5,354.7 177.5,340.1 275.0,317.0 470.0,287.5"/>
+<circle cx="99.5" cy="354.7" r="5" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle cx="177.5" cy="340.1" r="5" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle cx="275.0" cy="317.0" r="5" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle cx="470.0" cy="287.5" r="5" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<text x="470.0" y="275.5" text-anchor="end" fill="#191919" font-weight="600">After: 59 ms</text>
+<text x="580" y="68" fill="#191919" font-weight="600">More messages a minute, 100 channels</text>
+<line x1="580" x2="970" y1="380.0" y2="380.0" stroke="#e6e5e0"/><text x="572" y="384.0" text-anchor="end" fill="#666666">0</text>
+<line x1="580" x2="970" y1="301.1" y2="301.1" stroke="#e6e5e0"/><text x="572" y="305.1" text-anchor="end" fill="#666666">50 ms</text>
+<line x1="580" x2="970" y1="222.2" y2="222.2" stroke="#e6e5e0"/><text x="572" y="226.2" text-anchor="end" fill="#666666">100 ms</text>
+<line x1="580" x2="970" y1="143.3" y2="143.3" stroke="#e6e5e0"/><text x="572" y="147.3" text-anchor="end" fill="#666666">150 ms</text>
+<line x1="580" x2="970" y1="301.1" y2="301.1" stroke="#191919" stroke-dasharray="4 4"/><text x="970" y="318.1" text-anchor="end" fill="#191919">limit: 50 ms</text>
+<text x="580.0" y="402" text-anchor="middle" fill="#666666">0</text>
+<text x="677.5" y="402" text-anchor="middle" fill="#666666">1M</text>
+<text x="775.0" y="402" text-anchor="middle" fill="#666666">2M</text>
+<text x="872.5" y="402" text-anchor="middle" fill="#666666">3M</text>
+<text x="970.0" y="402" text-anchor="middle" fill="#666666">4M</text>
+<polyline fill="none" stroke="#8f8d86" stroke-width="2" points="584.9,323.5 599.5,307.6 628.8,274.8 677.5,219.8 775.0,107.9"/>
+<circle cx="584.9" cy="323.5" r="5" fill="#8f8d86" stroke="#ffffff" stroke-width="2"/>
+<circle cx="599.5" cy="307.6" r="5" fill="#8f8d86" stroke="#ffffff" stroke-width="2"/>
+<circle cx="628.8" cy="274.8" r="5" fill="#8f8d86" stroke="#ffffff" stroke-width="2"/>
+<circle cx="677.5" cy="219.8" r="5" fill="#8f8d86" stroke="#ffffff" stroke-width="2"/>
+<circle cx="775.0" cy="107.9" r="5" fill="#8f8d86" stroke="#ffffff" stroke-width="2"/>
+<text x="785.0" y="111.9" text-anchor="start" fill="#191919" font-weight="600">Before: 172 ms</text>
+<polyline fill="none" stroke="#257de0" stroke-width="2" points="584.9,354.7 677.5,328.1 775.0,295.1 872.5,262.1 970.0,228.1"/>
+<circle cx="584.9" cy="354.7" r="5" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle cx="677.5" cy="328.1" r="5" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle cx="775.0" cy="295.1" r="5" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle cx="872.5" cy="262.1" r="5" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle cx="970.0" cy="228.1" r="5" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<text x="970.0" y="216.1" text-anchor="end" fill="#191919" font-weight="600">After: 96 ms</text>
+</svg>

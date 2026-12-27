@@ -11,6 +11,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/AbiPatti/hype-clip/internal/chat"
+	"github.com/AbiPatti/hype-clip/internal/metrics"
 	"github.com/AbiPatti/hype-clip/internal/score"
 	"github.com/AbiPatti/hype-clip/rpc/hypepb"
 )
@@ -44,6 +45,7 @@ func NewServer(scorer *Scorer) *Server {
 }
 
 func (s *Server) IngestBatch(ctx context.Context, req *hypepb.IngestBatchRequest) (*hypepb.IngestBatchResponse, error) {
+	defer metrics.Since(metrics.Batch, time.Now())
 	latestAllowed := time.Now().Add(maxAhead).Unix()
 	for _, sec := range req.Seconds {
 		switch {
@@ -56,19 +58,26 @@ func (s *Server) IngestBatch(ctx context.Context, req *hypepb.IngestBatchRequest
 		}
 	}
 
+	// Converted before waiting for the lock, so other batches aren't held up by it.
+	seconds := make([]score.Second, len(req.Seconds))
+	for i, sec := range req.Seconds {
+		seconds[i] = fromProto(sec)
+	}
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	ctx, cancel := context.WithTimeout(ctx, scoreTimeout)
 	defer cancel()
 	resp := &hypepb.IngestBatchResponse{}
-	for _, sec := range req.Seconds {
-		samples, spikes, err := s.scorer.Score(ctx, fromProto(sec))
+	for _, sec := range seconds {
+		samples, spikes, err := s.scorer.Score(ctx, sec)
 		if err != nil {
 			// Seconds before this one are saved, and will be skipped when the batch is sent again.
 			return nil, twirp.Unavailable.Error(err.Error())
 		}
 		if len(samples) > 0 {
 			resp.NewSeconds++
+			metrics.Scored.Add(float64(len(sec.Messages)))
 			s.remember(samples, spikes)
 			if s.OnReadings != nil {
 				s.OnReadings(s.scorer.readings(samples))

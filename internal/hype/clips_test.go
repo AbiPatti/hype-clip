@@ -3,6 +3,7 @@ package hype
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -76,13 +77,42 @@ func TestSpikeCarriesItsTrigger(t *testing.T) {
 }
 
 func TestWordsLeaveOutNamesFillerAndOneOffs(t *testing.T) {
-	r := newRecent(5)
+	r := newRecent(5).channel("c")
 	now := time.Now()
 	for _, text := range []string{"the @someone KEKW haha", "the @someone KEKW haha", "KEKW KEKW secret"} {
-		r.add(chat.Message{ChannelLogin: "xqc", Text: text, ReceivedAt: now, Emotes: []chat.Emote{{ID: "7tv:1", Name: "KEKW"}}})
+		r.add(chat.Message{Text: text, ReceivedAt: now, Emotes: []chat.Emote{{ID: "7tv:1", Name: "KEKW"}}})
 	}
-	got := r.words("xqc", now, 10)
+	got := r.words(now, 10)
 	if len(got) != 2 || got[0] != (Word{"KEKW", 3, "7tv:1"}) || got[1] != (Word{"haha", 2, ""}) {
 		t.Errorf("got %v", got)
+	}
+}
+
+// Running totals must always equal a fresh count of the window.
+func TestWordCountsFollowTheWindow(t *testing.T) {
+	start := time.Unix(1_800_000_000, 0)
+	texts := []string{"POG POG what", "what a play", "POG @someone", "play it again", "gg"}
+	var all []chat.Message
+	r := newRecent(5).channel("c")
+	for i := range 400 {
+		m := chat.Message{Text: texts[i*i%len(texts)], ReceivedAt: start.Add(time.Duration(i*i%7+i*90) * time.Millisecond)}
+		all = append(all, m)
+		r.add(m)
+		if i%11 != 0 {
+			continue
+		}
+		at := m.ReceivedAt.Add(time.Duration(i%3) * time.Second)
+		fresh := newRecent(1000).channel("c")
+		for _, m := range all {
+			if at.Sub(m.ReceivedAt) <= 5*time.Second {
+				fresh.add(m)
+			}
+		}
+		if got, want := r.words(at, 10), fresh.words(at, 10); !slices.Equal(got, want) {
+			t.Fatalf("message %d: got %v, want %v", i, got, want)
+		}
+	}
+	if r.words(start.Add(time.Hour), 10); len(r.counts) != 0 {
+		t.Error("words left behind after everything expired")
 	}
 }

@@ -41,7 +41,7 @@ ingest serves `proto/ingest.proto` on localhost. The dashboard's channel picker 
 - Chat is grouped into whole seconds and sent once per second. Scoring only uses finished seconds, so this adds no delay to it.
 - Each second lists the channels watched for all of it, so a silent channel and an unwatched one are never confused.
 - A call succeeds only once the second is stored in Redis. Until then ingest keeps it and retries, in order.
-- ingest holds up to 6 minutes of chat (or 300,000 messages) and then drops the oldest, more than the 3 minutes scoring looks back.
+- ingest holds up to 6 minutes of chat (or 300,000 messages, about 150 MB) and then drops the oldest, more than the 3 minutes scoring looks back.
 - Delivery is at least once. The next second to count is saved per channel, so a repeated second is skipped, even after a restart.
 - The buffer is in memory: chat is lost while ingest itself is down.
 - There is no authentication between the services, so hype listens on localhost only.
@@ -82,6 +82,8 @@ Live scoring keeps its state in Redis, so a restarted process resumes with its b
 
 - Counts are written as totals, not increments, so redoing a second after a failure can't count a message twice. This
   requires a single writer per channel.
+- hype keeps its own copy of the counts it wrote and asks Redis only for the rest, such as after a restart. If Redis loses its data while hype keeps
+  running, only the unique chatters of the last 5 seconds are lost, so scores are too low for a few seconds. Unique chatters are always counted in Redis.
 - Every watched second is written, including silent ones. A missing second means nobody was counting, and it is left
   out of the baseline instead of being read as silence.
 - A second only counts as done once its state is saved. A restarted process continues with identical scores.
@@ -133,6 +135,13 @@ isn't asked for clips, and the page labels those moments as practice runs.
 `cmd/up` builds the services and runs them as separate processes. If one stops, it stops the rest and says which one failed,
 so the system is never left half running. It starts the clipper in practice mode unless given `-clips`.
 
+## Measuring
+hype and ingest publish counters and timings for Prometheus at `/metrics`: delivery time, time per batch, Redis round trips, failed calls and dropped messages.
+`hype -pprof` also serves CPU and memory profiles. Both are on localhost only, like the services.
+
+`cmd/loadgen` tests the path from ingest's buffer to Redis with synthetic chat. [load-testing.md](load-testing.md) has the results and the limits:
+1 million messages a minute with a p99 of 32.3 ms, on one PC.
+
 ## Tuning
 `cmd/replay` scores recorded chat at full speed with the live engine and grades the picks against clips that viewers made.
 
@@ -158,6 +167,6 @@ No channel may get more than 15 clips an hour, because clipping nonstop would ot
 - Twitch documents a clip's `vod_offset` as its start. Clips of different lengths only line up with their creation times if it is the end.
 - Following the page cursor of Get Clips repeats some clips and skips others, so clips are requested in short time ranges, several times.
 
-A full replay takes about 0.5 seconds in memory and 28 seconds through Redis (Ryzen 7 7800X3D, Redis in Docker). Both find the same
+A full replay takes about 0.5 seconds in memory and 18 seconds through Redis (Ryzen 7 7800X3D, Redis in Docker). Both find the same
 moments except for one, because Redis counts unique chatters approximately.
 

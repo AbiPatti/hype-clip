@@ -126,10 +126,7 @@ func (e *Engine) Score(ctx context.Context, s Second) ([]Sample, error) {
 		queries[i] = Query{Channel: name, From: from, Split: split, To: now}
 	}
 
-	if err := e.store.Write(ctx, s.Unix, tallies); err != nil {
-		return nil, err
-	}
-	windows, err := e.store.Read(ctx, queries)
+	windows, err := e.store.Count(ctx, s.Unix, tallies, queries)
 	if err != nil {
 		return nil, err
 	}

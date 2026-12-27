@@ -183,8 +183,8 @@ func TestRejectedBatchDoesNotBlockTheQueue(t *testing.T) {
 
 type brokenStore struct{ score.Store }
 
-func (brokenStore) Write(context.Context, int64, map[string]*score.Tally) error {
-	return errors.New("redis is down")
+func (brokenStore) Count(context.Context, int64, map[string]*score.Tally, []score.Query) ([]score.Window, error) {
+	return nil, errors.New("redis is down")
 }
 
 func TestSenderRetriesAndFlushesOnStop(t *testing.T) {

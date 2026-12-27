@@ -20,6 +20,7 @@ import (
 	"github.com/AbiPatti/hype-clip/internal/emotes"
 	"github.com/AbiPatti/hype-clip/internal/ingest"
 	"github.com/AbiPatti/hype-clip/internal/live"
+	"github.com/AbiPatti/hype-clip/internal/metrics"
 	"github.com/AbiPatti/hype-clip/rpc/hypepb"
 	"github.com/AbiPatti/hype-clip/rpc/ingestpb"
 )
@@ -94,6 +95,7 @@ func run(log *slog.Logger, logins []string) error {
 	handler := ingestpb.NewIngestServiceServer(watcher)
 	mux := http.NewServeMux()
 	mux.Handle(handler.PathPrefix(), http.MaxBytesHandler(handler, maxRequest))
+	mux.Handle("/metrics", metrics.Handler())
 	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 2 * time.Minute}
 	failed := make(chan error, 1)
 	go func() { failed <- srv.Serve(ln) }()

@@ -61,11 +61,11 @@ func TestStoreCounts(t *testing.T) {
 			sec int64
 			t   *Tally
 		}{{at, tally(2, 1, "u1")}, {at + 1, tally(0, 0)}, {at + 2, tally(1, 0, "u2")}, {at + 2, tally(2, 0, "u2", "u4")}} {
-			if err := s.Write(ctx, w.sec, map[string]*Tally{"a": w.t}); err != nil {
+			if _, err := s.Count(ctx, w.sec, map[string]*Tally{"a": w.t}, nil); err != nil {
 				t.Fatal(err)
 			}
 		}
-		w, err := open().Read(ctx, []Query{{"a", at - 1, at + 1, at + 4}, {"b", at, at, at + 1}})
+		w, err := open().Count(ctx, at, nil, []Query{{"a", at - 1, at + 1, at + 4}, {"b", at, at, at + 1}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -217,11 +217,11 @@ type failing struct {
 
 var errDown = errors.New("down")
 
-func (f *failing) Write(ctx context.Context, sec int64, t map[string]*Tally) error {
-	if err := f.Store.Write(ctx, sec, t); err != nil || !f.write {
-		return err
+func (f *failing) Count(ctx context.Context, sec int64, t map[string]*Tally, q []Query) ([]Window, error) {
+	if w, err := f.Store.Count(ctx, sec, t, q); err != nil || !f.write {
+		return w, err
 	}
-	return errDown
+	return nil, errDown
 }
 
 func (f *failing) SaveStates(ctx context.Context, st map[string]State) error {
@@ -253,18 +253,22 @@ func TestFailedSecondCanBeRetried(t *testing.T) {
 	})
 }
 
-func TestRedisLosingItsDataMeansWarmup(t *testing.T) {
+// The running process knows what is normal, so only the latest chatters are lost with Redis. They make
+// scores too low for a few seconds, never too high.
+func TestRedisLosingItsDataIsSurvived(t *testing.T) {
 	mr := miniredis.RunT(t)
 	rdb := redis.NewClient(&redis.Options{Addr: mr.Addr()})
 	defer rdb.Close()
 	s := newSimOn(t, NewRedisStore(rdb, DefaultConfig().History()))
 	s.run(300, 10, 1000, nil)
 	mr.FlushAll()
-	s.run(50, 40, 1000, nil)
+	s.run(20, 10, 1000, nil)
 	s.want(0)
-	if s.last.Ready {
-		t.Error("want warming up")
+	if !s.last.Ready || s.last.Normal != 10 {
+		t.Errorf("want ready with normal 10, got %+v", s.last)
 	}
+	s.run(5, 60, 1000, nil)
+	s.want(1)
 }
 
 func TestRedisKeysExpire(t *testing.T) {
@@ -280,4 +284,48 @@ func TestRedisKeysExpire(t *testing.T) {
 	if keys := mr.Keys(); len(keys) != 0 {
 		t.Errorf("keys left behind: %v", keys)
 	}
+}
+
+// Counts this process wrote come from its own copy; those from before it started, from Redis.
+func TestStoreAsksRedisOnlyForWhatItDoesNotKnow(t *testing.T) {
+	mr := miniredis.RunT(t)
+	rdb := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+	defer rdb.Close()
+	const at = 1_800_000_000
+	write := func(s *RedisStore, sec int64, n int) {
+		if err := s.Write(ctx, sec, map[string]*Tally{"a": tally(n, 0, "u")}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func(s *RedisStore, from, to int64) (out []int) {
+		w, err := s.Read(ctx, []Query{{"a", from, to - 1, to}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, b := range w[0].Buckets {
+			if !b.Known {
+				b.Messages = -1
+			}
+			out = append(out, b.Messages)
+		}
+		return out
+	}
+	want := func(got []int, want ...int) {
+		t.Helper()
+		if !slices.Equal(got, want) {
+			t.Errorf("got %v, want %v", got, want)
+		}
+	}
+
+	write(NewRedisStore(rdb, 5), at, 1)
+	s := NewRedisStore(rdb, 5)
+	write(s, at+1, 2)
+	want(read(s, at, at+2), 1, 2)
+	mr.FlushAll()
+	write(s, at+4, 5) // two seconds nobody counted
+	want(read(s, at, at+5), 1, 2, -1, -1, 5)
+	write(s, at+4, 6) // a retry replaces the total
+	write(s, at+5, 7)
+	want(read(s, at+1, at+6), 2, -1, -1, 6, 7)
+	want(read(s, at, at+6), -1, -1, -1, -1, 6, 7) // no longer remembered, so Redis is asked
 }

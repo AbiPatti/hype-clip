@@ -1,0 +1,256 @@
+{
+  "uid": "hypeclip",
+  "title": "HypeClip load test",
+  "schemaVersion": 39,
+  "refresh": "2s",
+  "time": {
+    "from": "now-10m",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Time until hype confirms a second of chat (target: p99 under 50 ms)",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 14,
+        "h": 11
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0,
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 6,
+            "thresholdsStyle": {
+              "mode": "line"
+            },
+            "axisSoftMax": 0.06
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "transparent",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 0.05
+              }
+            ]
+          }
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "p99",
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(hypeclip_delivery_seconds_bucket{job=\"loadgen\"}[30s])))"
+        },
+        {
+          "refId": "B",
+          "legendFormat": "p95",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(hypeclip_delivery_seconds_bucket{job=\"loadgen\"}[30s])))"
+        },
+        {
+          "refId": "C",
+          "legendFormat": "p50",
+          "expr": "histogram_quantile(0.5, sum by (le) (rate(hypeclip_delivery_seconds_bucket{job=\"loadgen\"}[30s])))"
+        }
+      ],
+      "description": "From the end of the second, including waiting and retries."
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Messages per minute",
+      "gridPos": {
+        "x": 14,
+        "y": 0,
+        "w": 5,
+        "h": 5
+      },
+      "options": {
+        "colorMode": "none",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "locale",
+          "decimals": 0
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "",
+          "expr": "60 * rate(hypeclip_delivered_messages_total{job=\"loadgen\"}[30s])"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Failed calls, dropped messages",
+      "gridPos": {
+        "x": 19,
+        "y": 0,
+        "w": 5,
+        "h": 5
+      },
+      "options": {
+        "colorMode": "none",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "locale",
+          "decimals": 0
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "failed",
+          "expr": "hypeclip_failed_calls_total{job=\"loadgen\"}"
+        },
+        {
+          "refId": "B",
+          "legendFormat": "dropped",
+          "expr": "hypeclip_dropped_messages_total{job=\"loadgen\"}"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "One round trip to Redis (average)",
+      "gridPos": {
+        "x": 14,
+        "y": 5,
+        "w": 10,
+        "h": 6
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0,
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 6
+          }
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "{{step}}",
+          "expr": "sum by (step) (rate(hypeclip_redis_seconds_sum[30s])) / sum by (step) (rate(hypeclip_redis_seconds_count[30s]))"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Messages per minute",
+      "gridPos": {
+        "x": 0,
+        "y": 11,
+        "w": 8,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 6
+          }
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "confirmed",
+          "expr": "60 * rate(hypeclip_delivered_messages_total{job=\"loadgen\"}[30s])"
+        },
+        {
+          "refId": "B",
+          "legendFormat": "scored",
+          "expr": "60 * rate(hypeclip_scored_messages_total{job=\"hype\"}[30s])"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "hype: time per batch, including waiting its turn (average)",
+      "gridPos": {
+        "x": 8,
+        "y": 11,
+        "w": 8,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0,
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 6
+          }
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "hype",
+          "expr": "rate(hypeclip_batch_seconds_sum{job=\"hype\"}[30s]) / rate(hypeclip_batch_seconds_count{job=\"hype\"}[30s])"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "hype: memory in use",
+      "gridPos": {
+        "x": 16,
+        "y": 11,
+        "w": 8,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "min": 0,
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 6
+          }
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "heap",
+          "expr": "go_memstats_heap_inuse_bytes{job=\"hype\"}"
+        }
+      ]
+    }
+  ]
+}
