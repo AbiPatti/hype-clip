@@ -1,0 +1,11 @@
+version = 1.0
+
+[default.global.parameters]
+stack_name = "hypeclip"
+region = "us-east-1"
+
+[default.deploy.parameters]
+# The template creates a role, which AWS asks to have confirmed.
+capabilities = "CAPABILITY_IAM"
+confirm_changeset = true
+resolve_s3 = true

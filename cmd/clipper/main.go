@@ -15,8 +15,10 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"sync"
 	"time"
 
+	"github.com/AbiPatti/hype-clip/internal/archive"
 	"github.com/AbiPatti/hype-clip/internal/bus"
 	"github.com/AbiPatti/hype-clip/internal/clipper"
 	"github.com/AbiPatti/hype-clip/internal/config"
@@ -90,6 +92,21 @@ func run(log *slog.Logger, dryRun bool, perHour int) error {
 	rdb := bus.Connect(cfg.RedisAddr)
 	defer rdb.Close()
 	service.OnChange = bus.NewPublisher(ctx, rdb).Clip
+	if cfg.KinesisStream != "" && !dryRun {
+		send, err := archive.Kinesis(ctx, cfg.KinesisStream)
+		if err != nil {
+			return err
+		}
+		outbox, err := archive.Open(filepath.Join(cfg.DataDir, "clips-sent.txt"), send, log)
+		if err != nil {
+			return err
+		}
+		service.OnReady = outbox.Add
+		var sending sync.WaitGroup
+		sending.Go(func() { outbox.Run(ctx) })
+		defer sending.Wait()
+		log.Info("saving clip history to AWS", "stream", cfg.KinesisStream)
+	}
 	service.Start(ctx)
 
 	handler := clipperpb.NewClipperServiceServer(service)

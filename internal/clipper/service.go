@@ -63,6 +63,9 @@ type Service struct {
 	MaxPerHour int
 	// OnChange, if set before Start, is called with every new state of a clip. It must not block.
 	OnChange func(*clipperpb.Clip)
+	// OnReady, if set before Start, is called with every ready clip, and at Start with those from earlier
+	// runs, oldest first. It must not block.
+	OnReady func(Clip)
 
 	ctx  context.Context // ends the background work
 	mu   sync.Mutex      // makes "is this moment new?" and saving it one step
@@ -72,7 +75,10 @@ type Service struct {
 // Start resumes unfinished moments. Background work stops when ctx ends; Wait returns once it has.
 func (s *Service) Start(ctx context.Context) {
 	s.ctx = ctx
-	for _, c := range s.Journal.All() {
+	for _, c := range slices.Backward(s.Journal.All()) {
+		if c.Status == Ready && s.OnReady != nil {
+			s.OnReady(c)
+		}
 		if c.working() {
 			s.Log.Info("continuing an unfinished clip", "id", c.ID, "status", c.Status)
 			s.jobs.Go(func() { s.work(c) })
@@ -323,6 +329,9 @@ func (s *Service) confirm(c *Clip) {
 		if len(c.Extras) > 0 {
 			s.save(*c)
 		}
+	}
+	if c.Status == Ready && s.OnReady != nil {
+		s.OnReady(*c)
 	}
 }
 

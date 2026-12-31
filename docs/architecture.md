@@ -111,6 +111,19 @@ contract is `proto/clipper.proto`. Twitch cuts and stores the video; HypeClip ke
 
 Records are appended to `<data dir>/clips.jsonl`, one JSON object per change; the last line for an ID is its current state.
 
+## Permanent history (optional)
+With `KINESIS_STREAM` set, every ready clip is also sent to AWS: Kinesis, then the Lambda function in `lambda/persist`, then DynamoDB.
+[`deploy/aws/template.yaml`](../deploy/aws/template.yaml) describes all of it. **Status:** tested against a local stand-in for AWS, not deployed yet.
+
+- Sending happens in the background and never delays a clip. While AWS is unreachable, clips wait and are retried, at most a minute apart.
+- Sent clips are noted in `<data dir>/clips-sent.txt`. After a restart the rest is sent. Deleting that file sends the whole history again, for example to a new table.
+- Delivery is at least once. The table key is the channel, then the spike time and clip ID, so a repeated clip overwrites itself.
+- The function tries every record in a batch and reports the ones that failed. Kinesis delivers again from the first of those.
+- A record that can never be saved moves to an SQS queue, so it can't block the ones behind it. Other failures are retried for 23 hours, just short of
+  the 24 that Kinesis keeps data. After that, a note about the records goes to the same queue.
+- The function's role can only read this stream, write to this table and queue, and write its own log.
+- Practice mode sends nothing. The dashboard still reads its clips from the clipper, not from DynamoDB.
+
 ## Dashboard
 `cmd/api` is the only service the browser talks to. It serves the built page, answers questions over Twirp
 (`proto/dashboard.proto`) and pushes live events over Server-Sent Events at `/events`.

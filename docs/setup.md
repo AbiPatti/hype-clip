@@ -117,6 +117,8 @@ Settings are read from `.env` or from environment variables.
 | `CLIPPER_ADDR`, `CLIPPER_URL` | port 8091 | Where the clipper listens, and how hype and api reach it |
 | `INGEST_ADDR`, `INGEST_URL` | port 8092 | Where ingest listens, and how api reaches it |
 | `API_ADDR` | `127.0.0.1:8080` | Where the dashboard is served |
+| `KINESIS_STREAM` | empty | Stream that finished clips are sent to for permanent storage. Empty keeps them on this PC only |
+| `AWS_REGION` | none | AWS region of that stream. Required when it is set |
 
 The services have no authentication between them. Keep them on localhost or a private network.
 

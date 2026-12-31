@@ -30,6 +30,8 @@ type Config struct {
 	ClipperURL  string
 	// APIAddr is where the dashboard is served.
 	APIAddr string
+	// KinesisStream receives finished clips for permanent storage. Empty turns that off.
+	KinesisStream string
 }
 
 func Load() (Config, error) {
@@ -52,6 +54,7 @@ func Load() (Config, error) {
 		ClipperAddr:        getenv("CLIPPER_ADDR", "127.0.0.1:8091"),
 		ClipperURL:         getenv("CLIPPER_URL", "http://127.0.0.1:8091"),
 		APIAddr:            getenv("API_ADDR", "127.0.0.1:8080"),
+		KinesisStream:      os.Getenv("KINESIS_STREAM"),
 	}
 
 	return c, nil

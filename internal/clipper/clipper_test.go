@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -264,4 +265,38 @@ func TestBadRequests(t *testing.T) {
 			t.Errorf("%s: accepted", name)
 		}
 	}
+}
+
+func TestReadyClipsAreOfferedAgainAfterRestart(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "clips.jsonl")
+		var got []string
+		run := func(channels ...string) {
+			j, err := OpenJournal(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer j.Close()
+			ctx, cancel := context.WithCancel(t.Context())
+			s := &Service{Twitch: &fakeTwitch{}, UserID: "me", Journal: j, Log: slog.New(slog.DiscardHandler), MaxPerHour: 30}
+			s.OnReady = func(c Clip) { got = append(got, c.Channel) }
+			s.Start(ctx)
+			for _, c := range channels {
+				if _, err := s.CreateClip(ctx, spike(c, 0)); err != nil {
+					t.Fatal(err)
+				}
+				time.Sleep(time.Minute)
+			}
+			if _, err := s.CreateClip(ctx, spike("late", time.Hour)); err != nil {
+				t.Fatal(err)
+			}
+			cancel()
+			s.Wait()
+		}
+		run("a", "b")
+		run()
+		if want := []string{"a", "b", "a", "b"}; !slices.Equal(got, want) {
+			t.Errorf("offered %v, want %v", got, want)
+		}
+	})
 }
