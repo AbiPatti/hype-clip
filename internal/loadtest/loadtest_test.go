@@ -12,6 +12,7 @@ import (
 
 	"github.com/alicebob/miniredis/v2"
 	"github.com/redis/go-redis/v9"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/AbiPatti/hype-clip/internal/hype"
 	"github.com/AbiPatti/hype-clip/internal/score"
@@ -78,10 +79,18 @@ func TestFreezeCountsAgainstEverySecond(t *testing.T) {
 
 func TestNoticesLostMessages(t *testing.T) {
 	t.Parallel()
-	var calls atomic.Int32
+	var calls, swallowed atomic.Int32
 	url, rdb := target(t, func(h http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if calls.Add(1) == 4 { // says yes without storing anything
+				body, _ := io.ReadAll(r.Body)
+				var batch hypepb.IngestBatchRequest
+				if err := proto.Unmarshal(body, &batch); err != nil {
+					t.Error(err)
+				}
+				for _, s := range batch.Seconds {
+					swallowed.Add(int32(len(s.Messages)))
+				}
 				w.Header().Set("Content-Type", "application/protobuf")
 				return
 			}
@@ -92,8 +101,8 @@ func TestNoticesLostMessages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.Lost() != 100 {
-		t.Errorf("lost %d, want the 100 messages of one second", r.Lost())
+	if want := int(swallowed.Load()); want == 0 || r.Lost() != want {
+		t.Errorf("lost %d, want the %d messages that were thrown away", r.Lost(), want)
 	}
 }
 

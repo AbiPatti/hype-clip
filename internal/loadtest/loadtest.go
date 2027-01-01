@@ -193,6 +193,11 @@ func generate(ctx context.Context, cfg Config, channels []string, buffers []*ing
 	defer t.Stop()
 	for sent < total {
 		now := time.Now()
+		// Timers and the wall clock drift apart, so the wait above can end a moment early. ingest would
+		// rightly ignore a message from before the first full second.
+		if now.Before(begin) {
+			now = begin
+		}
 		// The last messages must still belong to the last second.
 		if last := time.Unix(end, 0).Add(-time.Millisecond); now.After(last) {
 			now = last
