@@ -2,7 +2,7 @@
 
 HypeClip watches Twitch chat, detects sudden bursts of activity and clips the moment that caused them.
 
-**Status:** live chat ingestion, recording, Redis-backed hype scoring, automatic clipping and the live dashboard work today.
+**Status:** live chat ingestion, recording, Redis-backed hype scoring, automatic clipping, the live dashboard and optional clip history on AWS work today.
 
 ```
 Twitch EventSub (WebSocket) ──► internal/twitch/eventsub ──► internal/live ──┬──► cmd/watch   (terminal)
@@ -113,7 +113,8 @@ Records are appended to `<data dir>/clips.jsonl`, one JSON object per change; th
 
 ## Permanent history (optional)
 With `KINESIS_STREAM` set, every ready clip is also sent to AWS: Kinesis, then the Lambda function in `lambda/persist`, then DynamoDB.
-[`deploy/aws/template.yaml`](../deploy/aws/template.yaml) describes all of it. **Status:** tested against a local stand-in for AWS, not deployed yet.
+[`deploy/aws/template.yaml`](../deploy/aws/template.yaml) describes all of it, and
+[aws.md](aws.md) shows it running.
 
 - Sending happens in the background and never delays a clip. While AWS is unreachable, clips wait and are retried, at most a minute apart.
 - Sent clips are noted in `<data dir>/clips-sent.txt`. After a restart the rest is sent. Deleting that file sends the whole history again, for example to a new table.

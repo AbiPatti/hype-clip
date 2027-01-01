@@ -21,7 +21,7 @@ Then open http://localhost:8080 and choose the channels to listen to.
 ```
 Twitch chat --> ingest --> hype --> clipper --> Twitch clips
                             |          |
-                            +- Redis --+
+                            +- Redis --+--> Kinesis --> Lambda --> DynamoDB   (optional, AWS)
                                  |
                                 api --> dashboard
 ```
@@ -137,6 +137,15 @@ The first version missed the 50 ms goal at 250 channels. Profiling showed that `
 Fixing that and three smaller problems cut p99 from 77 to 25 ms at 500 channels. [docs/load-testing.md](docs/load-testing.md) has the method, the
 profiles, every fix, and what the test does not show.
 
+## Clip history on AWS
+
+Finished clips can also be saved permanently, with the reason each one was made. They go through Kinesis and a Go Lambda function into DynamoDB, all defined in
+[one template](deploy/aws/template.yaml).
+
+![DynamoDB table with one row per clip: channel, time, chatters, score, top word](docs/images/aws/dynamodb.png)
+
+[docs/aws.md](docs/aws.md) walks through it with screenshots: deploying, a clip passing through, what happens when a part fails, and what it costs.
+
 ## Development
 
 ```
@@ -150,4 +159,4 @@ npm --prefix web test
 ## Status
 
 Ingestion, scoring, clipping and the dashboard work today, on one machine. The scoring settings are tuned on recorded
-chat, and the pipeline is load tested. Next is permanent clip history on AWS.
+chat, and the pipeline is load tested. Clip history on AWS works and is optional. Next is automated testing and deployment.
