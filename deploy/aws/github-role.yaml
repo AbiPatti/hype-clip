@@ -46,6 +46,7 @@ Resources:
                   - cloudformation:DeleteChangeSet
                   - cloudformation:DescribeChangeSet
                   - cloudformation:DescribeStackEvents
+                  - cloudformation:DescribeStackResource
                   - cloudformation:DescribeStackResources
                   - cloudformation:DescribeStacks
                   - cloudformation:ExecuteChangeSet
@@ -56,7 +57,11 @@ Resources:
                   - !Sub arn:aws:cloudformation:${AWS::Region}:aws:transform/Serverless-2016-10-31
               - Sid: UploadBucket
                 Effect: Allow
-                Action: cloudformation:DescribeStacks
+                # SAM checks that this stack is really its own before it uploads to the bucket.
+                Action:
+                  - cloudformation:DescribeStackResource
+                  - cloudformation:DescribeStacks
+                  - cloudformation:GetTemplate
                 Resource: !Sub arn:aws:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/aws-sam-cli-managed-default/*
               - Sid: Upload
                 Effect: Allow
