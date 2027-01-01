@@ -108,14 +108,14 @@ func run(ctx context.Context, o options) (passed bool, err error) {
 	mux := http.NewServeMux()
 	mux.Handle("/metrics", metrics.Handler())
 	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}
-	go srv.Serve(ln)
+	go func() { _ = srv.Serve(ln) }()
 	defer srv.Close()
 
 	hype, err := startHype(ctx, o.redis)
 	if err != nil {
 		return false, err
 	}
-	defer hype.Process.Kill()
+	defer func() { _ = hype.Process.Kill() }()
 
 	fmt.Printf("%s: %d messages/min, %d channels, %d ingests, %s after %s warmup. Text from %s.\n", time.Now().Format(time.DateTime),
 		o.rate, o.channels, min(o.ingests, o.channels), o.length, o.warmup, source)
@@ -136,8 +136,8 @@ func run(ctx context.Context, o options) (passed bool, err error) {
 	if err := <-profiled; err != nil {
 		return false, fmt.Errorf("profile: %w", err)
 	}
-	hype.Process.Kill()
-	hype.Wait()
+	_ = hype.Process.Kill()
+	_ = hype.Wait()
 	if o.csv != "" {
 		if err := saveCSV(o.csv, res.Seconds); err != nil {
 			return false, err
@@ -173,7 +173,7 @@ func startHype(ctx context.Context, redis string) (*exec.Cmd, error) {
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	cmd.Process.Kill()
+	_ = cmd.Process.Kill()
 	return nil, errors.New("hype didn't start")
 }
 
@@ -212,9 +212,9 @@ func saveCSV(path string, seconds []loadtest.Second) error {
 		return err
 	}
 	w := csv.NewWriter(f)
-	w.Write([]string{"unix", "ingest", "latency_ms", "call_ms"})
+	_ = w.Write([]string{"unix", "ingest", "latency_ms", "call_ms"})
 	for _, s := range seconds {
-		w.Write([]string{strconv.FormatInt(s.Unix, 10), strconv.Itoa(s.Ingest), ms(s.Latency), ms(s.Call)})
+		_ = w.Write([]string{strconv.FormatInt(s.Unix, 10), strconv.Itoa(s.Ingest), ms(s.Latency), ms(s.Call)})
 	}
 	w.Flush()
 	return errors.Join(w.Error(), f.Close())

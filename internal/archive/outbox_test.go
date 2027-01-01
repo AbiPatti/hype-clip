@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -20,11 +21,21 @@ import (
 
 // stream records what it is sent. While down it fails; while deaf it stores the event but the answer is lost.
 type stream struct {
+	mu         sync.Mutex // the outbox sends from its own goroutine
 	down, deaf bool
 	got        []string
 }
 
+// restore ends whatever was wrong.
+func (s *stream) restore() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.down, s.deaf = false, false
+}
+
 func (s *stream) send(_ context.Context, e history.Event) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if s.down {
 		return errors.New("no route to host")
 	}
@@ -51,6 +62,8 @@ func clip(id string) clipper.Clip { return clipper.Clip{ID: id, Channel: "xqc", 
 
 func check(t *testing.T, s *stream, want ...string) {
 	t.Helper()
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if !slices.Equal(s.got, want) {
 		t.Errorf("sent %v, want %v", s.got, want)
 	}
@@ -87,7 +100,7 @@ func TestOutageDelaysButKeepsOrder(t *testing.T) {
 		time.Sleep(time.Hour)
 		synctest.Wait()
 		check(t, s)
-		s.down = false
+		s.restore()
 		time.Sleep(maxBackoff)
 		synctest.Wait()
 		check(t, s, "a", "b")
@@ -101,7 +114,7 @@ func TestStoppedDuringOutageIsSentNextTime(t *testing.T) {
 		o.Add(clip("a"))
 		time.Sleep(time.Minute)
 		stop()
-		s.down = false
+		s.restore()
 		o, stop = start(t, path, s)
 		defer stop()
 		o.Add(clip("a"))
@@ -117,7 +130,7 @@ func TestLostAnswerSendsAgain(t *testing.T) {
 		defer stop()
 		o.Add(clip("a"))
 		synctest.Wait()
-		s.deaf = false
+		s.restore()
 		time.Sleep(maxBackoff)
 		synctest.Wait()
 		check(t, s, "a", "a")

@@ -147,10 +147,10 @@ func startRedis(ctx context.Context, addr string) error {
 	}
 	fmt.Println("Starting Redis...")
 	if err := tool(ctx, "docker", "compose", "-f", "deploy/compose.yaml", "up", "-d", "--wait"); err != nil {
-		return fmt.Errorf("Redis isn't running and Docker couldn't start it (is Docker Desktop open?): %w", err)
+		return fmt.Errorf("no Redis is running, and Docker couldn't start it (is Docker Desktop open?): %w", err)
 	}
 	if !reachable(addr) {
-		return fmt.Errorf("Redis started, but not on %s; check REDIS_ADDR", addr)
+		return fmt.Errorf("the Redis that Docker started is not on %s; check REDIS_ADDR", addr)
 	}
 	return nil
 }

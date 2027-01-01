@@ -80,7 +80,7 @@ func run(log *slog.Logger, dryRun bool, perHour int) error {
 		path = filepath.Join(cfg.DataDir, "clips.jsonl")
 		go func() {
 			if err := tokens.KeepValid(ctx, log); err != nil {
-				cancel(fmt.Errorf("Twitch login expired, run cmd/auth again: %w", err))
+				cancel(fmt.Errorf("the Twitch login expired, run cmd/auth again: %w", err))
 			}
 		}()
 	}

@@ -77,7 +77,7 @@ func (s *Source) Run(ctx context.Context, onChat func(chat.Message)) error {
 
 	go func() {
 		if err := s.tokens.KeepValid(runCtx, s.log); err != nil {
-			cancel(fmt.Errorf("Twitch login expired, run cmd/auth again: %w", err))
+			cancel(fmt.Errorf("the Twitch login expired, run cmd/auth again: %w", err))
 		}
 	}()
 

@@ -97,7 +97,7 @@ func (c *Client) runSession(ctx context.Context) error {
 		return err
 	}
 	if err := c.Subscribe(ctx, sess.ID); err != nil {
-		current.CloseNow()
+		_ = current.CloseNow()
 		return fmt.Errorf("subscribe: %w", err)
 	}
 	log.Info("eventsub connected", "session", sess.ID, "keepalive", sess.keepalive())
@@ -165,7 +165,7 @@ func (c *Client) runSession(ctx context.Context) error {
 
 // pump forwards everything read from conn until it fails or the session ends.
 func (c *Client) pump(ctx context.Context, conn *websocket.Conn, sess *session, out chan<- event) {
-	defer conn.CloseNow()
+	defer func() { _ = conn.CloseNow() }()
 	grace := c.grace
 	if grace == 0 {
 		grace = keepaliveGrace
@@ -189,7 +189,7 @@ func (c *Client) dialHandoff(ctx context.Context, url string, out chan<- dialRes
 	case out <- dialResult{conn: conn, sess: sess, err: err}:
 	case <-ctx.Done():
 		if conn != nil {
-			conn.CloseNow()
+			_ = conn.CloseNow()
 		}
 	}
 }
@@ -205,11 +205,11 @@ func (c *Client) dial(ctx context.Context, url string) (*websocket.Conn, *sessio
 
 	env, err := readEnvelope(ctx, conn, welcomeTimeout)
 	if err != nil {
-		conn.CloseNow()
+		_ = conn.CloseNow()
 		return nil, nil, fmt.Errorf("waiting for welcome: %w", err)
 	}
 	if env.Metadata.MessageType != "session_welcome" || env.Payload.Session == nil {
-		conn.CloseNow()
+		_ = conn.CloseNow()
 		return nil, nil, fmt.Errorf("expected session_welcome, got %q", env.Metadata.MessageType)
 	}
 	return conn, env.Payload.Session, nil

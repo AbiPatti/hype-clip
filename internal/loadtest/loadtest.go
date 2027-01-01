@@ -226,8 +226,8 @@ func cleanUp(rdb *redis.Client, channel string) {
 	defer cancel()
 	run := strings.TrimSuffix(channel, "-0")
 	var keys []string
-	for it := rdb.Scan(ctx, 0, "hype:{"+run+"-*", 5000).Iterator(); it.Next(ctx); {
-		if keys = append(keys, it.Val()); len(keys) == 5000 {
+	for key := range rdb.Scan(ctx, 0, "hype:{"+run+"-*", 5000).Iterator().Vals(ctx) {
+		if keys = append(keys, key); len(keys) == 5000 {
 			rdb.Unlink(ctx, keys...)
 			keys = nil
 		}

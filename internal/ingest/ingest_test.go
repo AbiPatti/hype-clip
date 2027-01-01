@@ -127,7 +127,7 @@ func newHype(store score.Store) (*hype.Server, http.Handler) {
 
 func TestNothingLostOrDoubledAcrossFailures(t *testing.T) {
 	store := score.NewMemoryStore(score.DefaultConfig().History())
-	service, handler := newHype(store)
+	_, handler := newHype(store)
 	l := &link{next: handler}
 	srv := httptest.NewServer(l)
 	defer srv.Close()
@@ -151,7 +151,8 @@ func TestNothingLostOrDoubledAcrossFailures(t *testing.T) {
 	l.down.Store(true)
 	chatFor(20)
 	l.down.Store(false)
-	service, l.next = newHype(store) // hype was restarted meanwhile
+	service, restarted := newHype(store)
+	l.next = restarted
 	l.loseReply.Store(true)
 	chatFor(3)
 	l.loseReply.Store(false)

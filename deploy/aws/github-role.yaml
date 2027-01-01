@@ -1,0 +1,119 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Lets GitHub Actions deploy the hypeclip stack without a stored AWS key. Free. Created once, by hand.
+
+Parameters:
+  # GitHub puts the numeric IDs in the identity it sends, so that someone who later takes over a
+  # deleted name is not mistaken for its first owner.
+  Owner: { Type: String, Default: AbiPatti }
+  OwnerId: { Type: String, Default: "172224114" }
+  Repository: { Type: String, Default: hype-clip }
+  RepositoryId:
+    Type: String
+    Description: The "id" shown at https://api.github.com/repos/OWNER/REPOSITORY
+    AllowedPattern: "[0-9]+"
+
+Resources:
+  GitHub:
+    Type: AWS::IAM::OIDCProvider
+    Properties:
+      Url: https://token.actions.githubusercontent.com
+      ClientIdList: [sts.amazonaws.com]
+
+  DeployRole:
+    Type: AWS::IAM::Role
+    Properties:
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Federated: !Ref GitHub }
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                # The main branch of this one repository. Pull requests and other branches have a different subject.
+                token.actions.githubusercontent.com:sub: !Sub repo:${Owner}@${OwnerId}/${Repository}@${RepositoryId}:ref:refs/heads/main
+      Policies:
+        - PolicyName: deploy
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: Stack
+                Effect: Allow
+                Action:
+                  - cloudformation:CreateChangeSet
+                  - cloudformation:DeleteChangeSet
+                  - cloudformation:DescribeChangeSet
+                  - cloudformation:DescribeStackEvents
+                  - cloudformation:DescribeStackResources
+                  - cloudformation:DescribeStacks
+                  - cloudformation:ExecuteChangeSet
+                  - cloudformation:GetTemplate
+                  - cloudformation:ListStackResources
+                Resource:
+                  - !Sub arn:aws:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/hypeclip/*
+                  - !Sub arn:aws:cloudformation:${AWS::Region}:aws:transform/Serverless-2016-10-31
+              - Sid: UploadBucket
+                Effect: Allow
+                Action: cloudformation:DescribeStacks
+                Resource: !Sub arn:aws:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/aws-sam-cli-managed-default/*
+              - Sid: Upload
+                Effect: Allow
+                Action: [s3:GetObject, s3:PutObject, s3:ListBucket, s3:GetBucketLocation]
+                Resource:
+                  - arn:aws:s3:::aws-sam-cli-managed-default-*
+                  - arn:aws:s3:::aws-sam-cli-managed-default-*/*
+              - Sid: StackParts
+                Effect: Allow
+                Action: ["kinesis:*", "dynamodb:*", "sqs:*", "lambda:*", "logs:*"]
+                Resource:
+                  - !Sub arn:aws:kinesis:${AWS::Region}:${AWS::AccountId}:stream/hypeclip-*
+                  - !Sub arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/hypeclip-*
+                  - !Sub arn:aws:sqs:${AWS::Region}:${AWS::AccountId}:hypeclip-*
+                  - !Sub arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:hypeclip-*
+                  - !Sub arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:hypeclip-*
+              # These can't be limited to one stack by name.
+              - Sid: Unnamed
+                Effect: Allow
+                Action:
+                  - cloudformation:GetTemplateSummary
+                  - lambda:CreateEventSourceMapping
+                  - lambda:DeleteEventSourceMapping
+                  - lambda:GetAccountSettings
+                  - lambda:GetEventSourceMapping
+                  - lambda:ListEventSourceMappings
+                  - lambda:ListTags
+                  - lambda:TagResource
+                  - lambda:UntagResource
+                  - lambda:UpdateEventSourceMapping
+                  - logs:DescribeIndexPolicies
+                  - logs:DescribeLogGroups
+                  - logs:DescribeResourcePolicies
+                Resource: "*"
+              - Sid: FunctionRole
+                Effect: Allow
+                Action:
+                  - iam:CreateRole
+                  - iam:DeleteRole
+                  - iam:DeleteRolePolicy
+                  - iam:GetRole
+                  - iam:GetRolePolicy
+                  - iam:ListAttachedRolePolicies
+                  - iam:ListRolePolicies
+                  - iam:PutRolePolicy
+                  - iam:TagRole
+                  - iam:UntagRole
+                  - iam:UpdateAssumeRolePolicy
+                Resource: !Sub arn:aws:iam::${AWS::AccountId}:role/hypeclip-PersistRole-*
+              - Sid: HandRoleToLambda
+                Effect: Allow
+                Action: iam:PassRole
+                Resource: !Sub arn:aws:iam::${AWS::AccountId}:role/hypeclip-PersistRole-*
+                Condition:
+                  StringEquals: { iam:PassedToService: lambda.amazonaws.com }
+
+Outputs:
+  RoleArn:
+    Description: Save this in GitHub as the repository secret AWS_ROLE_ARN
+    Value: !GetAtt DeployRole.Arn

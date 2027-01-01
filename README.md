@@ -1,6 +1,8 @@
 # HypeClip
 ### Abinash Patti
 
+[![CI](https://github.com/AbiPatti/hype-clip/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/AbiPatti/hype-clip/actions/workflows/ci.yml)
+
 HypeClip listens to live Twitch chat, notices when a crowd suddenly reacts, and clips the moment automatically.
 
 ![The HypeClip dashboard: a live chart of chat activity, caught moments, and a diagram of the running services](docs/images/dashboard.png)
@@ -154,9 +156,12 @@ go test ./...
 npm --prefix web test
 ```
 
+Every push and pull request is checked by GitHub Actions: tests with the race detector and a real Redis, lint, the dashboard build, and a scan of the whole
+history for secrets. Deploying to AWS is one button that runs the same checks first and uses no stored key. [docs/ci.md](docs/ci.md) explains both.
+
 [docs/setup.md](docs/setup.md) also covers running services separately, all settings and common problems.
 
 ## Status
 
 Ingestion, scoring, clipping and the dashboard all work, on one machine. The scoring settings are tuned on recorded
-chat, and the pipeline is load tested. Clip history on AWS works and is optional. Next is automated testing and deployment.
+chat, and the pipeline is load tested. Clip history on AWS works and is optional. Next is measuring the delay from a live moment to the dashboard.

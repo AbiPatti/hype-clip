@@ -1,0 +1,53 @@
+name: Deploy to AWS
+
+# Only ever started by hand (Actions > Deploy to AWS > Run workflow): the stack costs money while it exists.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Two deploys at once would fight over the same stack.
+concurrency:
+  group: deploy-aws
+
+jobs:
+  checks:
+    name: Checks
+    uses: ./.github/workflows/ci.yml
+
+  deploy:
+    name: Deploy
+    needs: checks
+    # AWS refuses other branches too, see deploy/aws/github-role.yaml.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write # lets this job prove to AWS which repository and branch it runs for
+    defaults:
+      run:
+        working-directory: deploy/aws
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: aws-actions/setup-sam@da88d1b082e22d079debc2b7a9a175a575bbb9c0 # v3
+        with:
+          use-installer: true
+          version: 1.176.0
+      - name: Build the function
+        run: sam build
+      - name: Log in to AWS for 15 minutes
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          role-duration-seconds: 900
+          aws-region: us-east-1
+          mask-aws-account-id: true # the logs are public
+      - name: Deploy the stack
+        run: sam deploy --no-confirm-changeset --no-fail-on-empty-changeset

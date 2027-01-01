@@ -94,6 +94,8 @@ sam deploy
 
 Put the `StreamName` it prints in `.env` as `KINESIS_STREAM`, set `AWS_REGION=us-east-1`, and start HypeClip with `-clips`. Practice mode sends nothing.
 
+GitHub Actions can deploy the same stack, without a stored key: see [ci.md](ci.md).
+
 To delete everything, including the saved clips:
 
 ```
@@ -105,4 +107,4 @@ SAM also keeps an S3 bucket for uploads, in a second stack called `aws-sam-cli-m
 ## Known gaps
 - The dashboard reads clips from the clipper, not from DynamoDB.
 - Nothing raises an alarm when a record lands in the SQS queue.
-- Deploying is done by hand.
+- No test runs against the stack after a deploy.
