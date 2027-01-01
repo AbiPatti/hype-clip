@@ -19,7 +19,12 @@ Run workflow, by hand ---------> the same CI --> log in to AWS --> sam deploy
 | Dashboard | Installs the exact locked packages, tests the page logic, checks types and builds | A page that no longer works or compiles |
 | Secret scan | Searches every commit ever made with [gitleaks](https://github.com/gitleaks/gitleaks) | A key that was committed, even if it was deleted later |
 
-The race detector paid off on its first run. It found a race in a test's stand-in for AWS, which every normal test run had passed.
+These checks have already found problems that every test run on the development PC had passed:
+
+- **Chat could be lost when stopping.** If `hype` came back just as `ingest` was being stopped, `ingest` still believed it was down and skipped its last delivery.
+  It now always tries once more, and logs what it couldn't deliver.
+- **The load tester could lose its own first message**, by sending it a moment before the test began.
+- **Two tests shared data between goroutines without a lock.**
 
 ## Deploying
 [`deploy.yml`](../.github/workflows/deploy.yml) runs when someone selects **Run workflow** on the Actions page. It does not run on every push, because the

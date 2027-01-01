@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"sync"
 	"time"
 
 	"github.com/twitchtv/twirp"
@@ -35,7 +36,8 @@ type Sender struct {
 
 // Run closes seconds as they end and sends them until ctx is cancelled, then makes one last attempt.
 func (s *Sender) Run(ctx context.Context) {
-	go func() {
+	var clock sync.WaitGroup
+	clock.Go(func() {
 		for {
 			now := time.Now()
 			select {
@@ -45,7 +47,7 @@ func (s *Sender) Run(ctx context.Context) {
 				s.Buffer.Close(time.Now())
 			}
 		}
-	}()
+	})
 
 	report := time.NewTicker(reportEvery)
 	defer report.Stop()
@@ -53,10 +55,15 @@ func (s *Sender) Run(ctx context.Context) {
 	for {
 		select {
 		case <-ctx.Done():
+			clock.Wait() // or it could queue one more second after the last attempt
 			s.Buffer.Close(time.Now())
 			last, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 			defer cancel()
-			for !s.down && s.send(last) {
+			// Even if hype was down a moment ago: it may be back, and this is the last chance.
+			for s.send(last) {
+			}
+			if waiting, _ := s.Buffer.Held(); waiting > 0 {
+				s.Log.Warn("stopped with chat that hype never received", "seconds", waiting)
 			}
 			return
 		case <-report.C:
