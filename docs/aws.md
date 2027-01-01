@@ -3,7 +3,7 @@
 Every finished clip is saved permanently, with the reason it was made: the score, how many people reacted and the word they used most.
 Twitch keeps the video but knows none of that.
 
-**Result:** deployed on 2026-12-31. The first 15 clips were stored, 7 of them made from live chat that evening. Live clips were in the
+**Result:** the first 15 clips were stored, 7 of them made from live chat. Live clips were in the
 database within about 3 seconds of Twitch having them ready.
 
 ![DynamoDB table with one row per clip: channel, time, chatters, score, top word](images/aws/dynamodb.png)

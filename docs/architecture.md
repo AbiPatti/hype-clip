@@ -2,7 +2,7 @@
 
 HypeClip watches Twitch chat, detects sudden bursts of activity and clips the moment that caused them.
 
-**Status:** live chat ingestion, recording, Redis-backed hype scoring, automatic clipping, the live dashboard and optional clip history on AWS work today.
+**Status:** live chat ingestion, recording, Redis-backed hype scoring, automatic clipping, the live dashboard and optional clip history on AWS all work.
 
 ```
 Twitch EventSub (WebSocket) ──► internal/twitch/eventsub ──► internal/live ──┬──► cmd/watch   (terminal)

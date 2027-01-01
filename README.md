@@ -158,5 +158,5 @@ npm --prefix web test
 
 ## Status
 
-Ingestion, scoring, clipping and the dashboard work today, on one machine. The scoring settings are tuned on recorded
+Ingestion, scoring, clipping and the dashboard all work, on one machine. The scoring settings are tuned on recorded
 chat, and the pipeline is load tested. Clip history on AWS works and is optional. Next is automated testing and deployment.
