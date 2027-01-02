@@ -12,6 +12,8 @@ Run workflow, by hand ---------> the same CI --> log in to AWS --> sam deploy
 ## The checks
 [`ci.yml`](../.github/workflows/ci.yml) runs four jobs at the same time.
 
+![A finished run: Go tests, Go lint, Dashboard and Secret scan all passed in 2 minutes 29 seconds](images/ci/checks.png)
+
 | Job | What it does | What it catches |
 |---|---|---|
 | Go tests | Builds every program and the Lambda function, then runs all tests with the race detector, in random order, against a real Redis | Broken behavior, and two goroutines using the same data at once |
@@ -31,6 +33,10 @@ These checks have already found problems that every test run on the development 
 ## Deploying
 [`deploy.yml`](../.github/workflows/deploy.yml) runs when someone selects **Run workflow** on the Actions page. It does not run on every push, because the
 [AWS stack](aws.md) costs money for as long as it exists, and an unrelated change would recreate a stack that had been deleted on purpose.
+
+Here the four checks pass first, and only then does the deploy start. It updated the running Lambda function in 1 minute 15 seconds.
+
+![A deploy run: four checks connected to a deploy job, all passed in 3 minutes 16 seconds](images/ci/deploy.png)
 
 ### No stored AWS key
 A key saved in GitHub would work for anyone who got hold of it, until someone noticed. Instead, each deploy gets its own short login, using OpenID Connect (OIDC):
