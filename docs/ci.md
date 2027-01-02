@@ -23,6 +23,8 @@ These checks have already found problems that every test run on the development 
 
 - **Chat could be lost when stopping.** If `hype` came back just as `ingest` was being stopped, `ingest` still believed it was down and skipped its last delivery.
   It now always tries once more, and logs what it couldn't deliver.
+- **The dashboard could go silent after Redis restarted.** If Redis refused the new subscription, the connection stayed open but nothing ever arrived.
+  The listener now starts over after any error.
 - **The load tester could lose its own first message**, by sending it a moment before the test began.
 - **Two tests shared data between goroutines without a lock.**
 

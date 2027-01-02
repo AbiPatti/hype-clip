@@ -4,6 +4,8 @@ package bus
 
 import (
 	"context"
+	"errors"
+	"net"
 	"time"
 
 	"github.com/redis/go-redis/v9"
@@ -20,6 +22,9 @@ const (
 	timeout = 800 * time.Millisecond
 	// Enough for hype catching up on everything ingest can hold.
 	queueSize = 512
+
+	retryAfter = 200 * time.Millisecond
+	quietFor   = 3 * time.Second
 )
 
 // quiet stops the Redis library printing over our output. Its errors are returned to us anyway.
@@ -91,26 +96,48 @@ type Listener struct {
 
 // Listen runs until ctx ends, reconnecting as needed.
 func (l Listener) Listen(ctx context.Context, rdb *redis.Client) {
-	topics := []string{readingsTopic, clipsTopic}
-	sub := rdb.Subscribe(ctx, topics...)
-	defer sub.Close()
-	events := sub.ChannelWithSubscriptions(redis.WithChannelSize(queueSize))
 	for {
+		l.listen(ctx, rdb)
 		select {
 		case <-ctx.Done():
 			return
-		case e, ok := <-events:
-			if !ok {
+		case <-time.After(retryAfter):
+		}
+	}
+}
+
+// listen returns at the first sign of trouble. The library would reconnect by itself, but if Redis then
+// refused the subscription it would stay connected and never hear anything again.
+func (l Listener) listen(ctx context.Context, rdb *redis.Client) {
+	topics := []string{readingsTopic, clipsTopic}
+	sub := rdb.Subscribe(ctx, topics...)
+	defer sub.Close()
+	// Ending ctx doesn't interrupt a read that is waiting, closing does.
+	defer context.AfterFunc(ctx, func() { sub.Close() })()
+
+	asked := false
+	for {
+		event, err := sub.ReceiveTimeout(ctx, quietFor)
+		var failure net.Error
+		if errors.As(err, &failure) && failure.Timeout() && !asked {
+			// Nothing to announce, or a connection that died without a word. A ping tells which.
+			if sub.Ping(ctx) != nil {
 				return
 			}
-			switch e := e.(type) {
-			case *redis.Subscription:
-				if e.Kind == "subscribe" && e.Count == len(topics) {
-					l.Joined()
-				}
-			case *redis.Message:
-				l.receive(e)
+			asked = true
+			continue
+		}
+		if err != nil {
+			return
+		}
+		asked = false
+		switch e := event.(type) {
+		case *redis.Subscription:
+			if e.Kind == "subscribe" && e.Count == len(topics) {
+				l.Joined()
 			}
+		case *redis.Message:
+			l.receive(e)
 		}
 	}
 }
